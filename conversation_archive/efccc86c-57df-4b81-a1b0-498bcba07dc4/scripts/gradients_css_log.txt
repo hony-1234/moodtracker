@@ -1,0 +1,21 @@
+=== Matches in C:\Users\Jerry\.gemini\antigravity\scratch\student-points-system\styles.css ===
+Line 103: background: linear-gradient(135deg, #ff007f, #a855f7, #00f0ff);
+Line 125: background: linear-gradient(to right, #ffffff, #ff79c6, #00f0ff, #ffcc00);
+Line 126: -webkit-background-clip: text;
+Line 173: background: linear-gradient(135deg, #ff007f, #8b5cf6, #00f0ff, #ffcc00);
+Line 282: background: linear-gradient(to right, transparent, rgba(255,255,255,0.03), transparent);
+Line 306: background: linear-gradient(135deg, #ffffff, #c084fc);
+Line 307: -webkit-background-clip: text;
+Line 338: background: linear-gradient(135deg, var(--primary), #581c87);
+Line 339: -webkit-background-clip: text;
+Line 344: background: linear-gradient(135deg, var(--secondary), #155e75);
+Line 345: -webkit-background-clip: text;
+Line 389: background: linear-gradient(135deg, var(--primary), rgba(139, 92, 246, 0.9));
+Line 426: background: linear-gradient(135deg, var(--success), rgba(16, 185, 129, 0.8));
+Line 476: background: linear-gradient(135deg, var(--primary), var(--secondary));
+Line 520: background: linear-gradient(135deg, #ff007f, #a855f7);
+Line 554: background: linear-gradient(135deg, rgba(8, 145, 178, 0.25), rgba(8, 145, 178, 0.1));
+Line 577: background: linear-gradient(135deg, var(--secondary), var(--primary));
+Line 675: background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(6, 182, 212, 0.05));
+Line 698: background: linear-gradient(135deg, #a855f7, #06b6d4);
+Line 850: background: linear-gradient(135deg, var(--success), #34d399);

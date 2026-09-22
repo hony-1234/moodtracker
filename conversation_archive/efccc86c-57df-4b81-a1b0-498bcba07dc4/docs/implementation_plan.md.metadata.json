@@ -1,0 +1,6 @@
+{
+  "summary": "Detailed implementation plan for the new '風紀當值報到系統' (Prefect Duty Check-in System) terminal, including schedule matching, status calculations, history persistence, and dynamic schedule upload.",
+  "updatedAt": "2026-08-31T10:40:50.940209700Z",
+  "requestFeedback": true,
+  "userFacing": true
+}

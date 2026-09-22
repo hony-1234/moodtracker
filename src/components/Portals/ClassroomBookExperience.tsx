@@ -5,6 +5,7 @@ import {
   Volume2, 
   VolumeX, 
   ArrowRight, 
+  ArrowLeft, 
   LayoutDashboard, 
   LogOut, 
   ShieldCheck, 
@@ -43,6 +44,7 @@ interface ClassroomBookExperienceProps {
   loading: boolean;
   handleLogout: () => void;
   onSwitchToDashboard: (tab?: 'MOOD' | 'REPORT' | 'DIARIES') => void;
+  onReturnToMap?: () => void;
   reports?: any[];
   showStudentReport?: boolean;
   setShowStudentReport?: (s: boolean) => void;
@@ -70,6 +72,7 @@ export default function ClassroomBookExperience({
   loading,
   handleLogout,
   onSwitchToDashboard,
+  onReturnToMap,
   reports = [],
   showStudentReport = true,
   setShowStudentReport
@@ -317,6 +320,19 @@ export default function ClassroomBookExperience({
         {/* Top Tier (Mobile/Tablet) or Left Tier (Desktop): School Info + Quick Action Buttons on Mobile */}
         <div className="flex items-center justify-between w-full lg:w-auto">
           <div className="flex items-center gap-2 sm:gap-2.5">
+            {onReturnToMap && (
+              <button
+                type="button"
+                onClick={onReturnToMap}
+                className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-black text-xs sm:text-sm shadow-xs border border-amber-300 active:scale-95 transition-all cursor-pointer group shrink-0"
+                title="返回校園探索地圖"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5] group-hover:-translate-x-0.5 transition-transform" />
+                <span className="hidden xs:inline">返回校園地圖</span>
+                <span className="xs:hidden">返回地圖</span>
+              </button>
+            )}
+
             <div className="w-8 h-8 sm:w-9 sm:h-9 bg-white rounded-xl shadow-xs p-1 flex items-center justify-center border border-amber-200 shrink-0">
               <img
                 src={getPublicAssetUrl('/學校圖檔/學校logo/school_logo.png')}
@@ -765,6 +781,17 @@ export default function ClassroomBookExperience({
                           </p>
 
                           <div className="flex flex-wrap items-center justify-center gap-2">
+                            {onReturnToMap && (
+                              <button
+                                type="button"
+                                onClick={onReturnToMap}
+                                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-amber-950 font-black text-xs shadow-xs transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
+                                title="返回校園探索地圖"
+                              >
+                                <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5]" />
+                                <span>🗺️ 返回校園地圖</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleSelectTab('CHARGING_STATION')}

@@ -1,0 +1,3 @@
+Searching for Chinese characters in any cell:
+Row 95, Col 0: '退23-1-26'
+Total cells with Chinese characters: 1

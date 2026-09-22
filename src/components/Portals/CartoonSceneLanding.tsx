@@ -1,16 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence, useMotionValue } from 'motion/react';
-import { Heart, GraduationCap, BookOpen, ArrowRight, RefreshCw, Volume2, VolumeX, Sparkles } from 'lucide-react';
+import { Heart, GraduationCap, BookOpen, ArrowRight, Volume2, VolumeX, Sparkles, Laptop, RefreshCw } from 'lucide-react';
 import { getPublicAssetUrl, getWebpUrl } from '../../utils/assetHelper';
 import { getSharedAudioContext } from '../../utils/audioHelper';
 import { SkeletalEnEn, EyeState } from './SkeletalEnEn';
 import { useDevice } from '../../hooks/useDevice';
 import { getActiveCostume, getRandomCostume, setActiveCostume, MascotCostume } from '../../utils/mascotCostumes';
+import { StudentCardSystemModal } from '../Common/StudentCardSystemModal';
+import { auth } from '../../firebase/config';
+import { findStudentByCardId, findStudentByBarcode, findStudentByClassAndNumber } from '../../data/studentsRoster';
+import { pointsDbService } from '../PointsRewardSystem/data/pointsDbService';
+import { buildStudentUnifiedAccount, setStoredUnifiedAccount } from '../../utils/unifiedAccount';
 
 interface CartoonSceneLandingProps {
-  setViewState: (view: 'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH') => void;
+  setViewState: (view: 'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH' | 'POINTS_REWARD_SYSTEM') => void;
   setPrivacyModalVisible: (visible: boolean) => void;
-  onSwitchToClassic: () => void;
+  onSwitchToClassic?: () => void;
+  onOpenTeacherCreditSystem?: () => void;
+  onOpenPrefectCheckin?: () => void;
+  onOpenGuidanceDiscipline?: () => void;
+  onOpenKioskSystem?: () => void;
 }
 
 interface SkyFlyingMascotProps {
@@ -66,7 +75,11 @@ const SkyFlyingMascot: React.FC<SkyFlyingMascotProps> = React.memo(({
 export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
   setViewState,
   setPrivacyModalVisible,
-  onSwitchToClassic
+  onSwitchToClassic,
+  onOpenTeacherCreditSystem,
+  onOpenPrefectCheckin,
+  onOpenGuidanceDiscipline,
+  onOpenKioskSystem
 }) => {
   // Device & viewport detection
   const {
@@ -86,6 +99,7 @@ export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
   const [mascotHearts, setMascotHearts] = useState<{ id: number; x: number; y: number }[]>([]);
   const [hoveredRole, setHoveredRole] = useState<'STUDENT' | 'TEACHER' | 'MASCOT' | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [showStudentCardModal, setShowStudentCardModal] = useState(false);
 
   // Mascot dynamic costume (randomized upon entering the website)
   const [currentCostume, setCurrentCostume] = useState<MascotCostume>(() => getActiveCostume());
@@ -112,6 +126,63 @@ export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
     }, 20000);
     return () => clearInterval(timer);
   }, [currentCostume.id, hoveredRole, mascotWiggle]);
+
+  // RFID Scanner Keystroke Buffer & Listener on Landing Scene
+  const rfidBufferRef = React.useRef<string>('');
+  const rfidLastTimeRef = React.useRef<number>(0);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+
+      const now = Date.now();
+      if (now - rfidLastTimeRef.current > 90) {
+        rfidBufferRef.current = '';
+      }
+      rfidLastTimeRef.current = now;
+
+      if (e.key === 'Enter') {
+        const scannedCode = rfidBufferRef.current.trim();
+        rfidBufferRef.current = '';
+
+        if (scannedCode.length >= 3) {
+          e.preventDefault();
+          if (isInput) {
+            (target as HTMLInputElement).blur?.();
+          }
+
+          let student = findStudentByCardId(scannedCode) || findStudentByBarcode(scannedCode);
+          if (!student) {
+            const pStudent = pointsDbService.findStudentByCardId(scannedCode);
+            if (pStudent) {
+              student = findStudentByClassAndNumber(pStudent.class, pStudent.studentNum);
+            }
+          }
+
+          if (student) {
+            const acc = buildStudentUnifiedAccount(student);
+            setStoredUnifiedAccount(acc);
+
+            localStorage.setItem('student_token_session', JSON.stringify({ 
+              cls: student.class, 
+              view: 'STUDENT_LOGIN', 
+              studentNo: String(student.number),
+              email: student.email || ''
+            }));
+
+            // Direct smooth navigation to the School Map!
+            setViewState('STUDENT_LOGIN');
+          }
+        }
+      } else if (e.key.length === 1) {
+        rfidBufferRef.current += e.key;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [setViewState]);
 
   // Motion values for subtle cursor tracking in Live2D mascots
   const mouseX = useMotionValue(0);
@@ -207,34 +278,32 @@ export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
     }, 1350);
   };
 
-  // Click mascot: wiggle, burst hearts & navigate to student points system
+  // Click mascot: wiggle, burst hearts & ONLY change its costume
   const handleMascotClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     playSoundEffect('mascot');
     setMascotWiggle(true);
-    setTimeout(() => setMascotWiggle(false), 900);
 
-    const newHearts = Array.from({ length: 5 }).map((_, i) => ({
+    // Switch to next/random costume
+    const next = getRandomCostume(currentCostume.id);
+    setCurrentCostume(next);
+    setActiveCostume(next);
+
+    const newHearts = Array.from({ length: 6 }).map((_, i) => ({
       id: Date.now() + i,
       x: (Math.random() - 0.5) * 80,
       y: -20 - Math.random() * 60
     }));
     setMascotHearts(prev => [...prev.slice(-10), ...newHearts]);
 
-    try {
-      window.open('https://hony-1234.github.io/student-points-system/', '_blank', 'noopener,noreferrer');
-    } catch {
-      window.location.href = 'https://hony-1234.github.io/student-points-system/';
-    }
+    setTimeout(() => {
+      setMascotWiggle(false);
+    }, 500);
   };
 
   // Quick costume reroll
   const handleRandomizeCostume = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    playSoundEffect('mascot');
-    const next = getRandomCostume(currentCostume.id);
-    setCurrentCostume(next);
-    setActiveCostume(next);
+    handleMascotClick(e);
   };
 
 
@@ -375,6 +444,18 @@ export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
 
         {/* Action Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Student Card System Laptop Button */}
+          <button
+            type="button"
+            data-role="landing-student-card-system-btn"
+            onClick={() => setShowStudentCardModal(true)}
+            className="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:via-indigo-700 hover:to-purple-700 text-white font-black px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-2xl shadow-md border border-white/60 transition-all hover:scale-105 active:scale-95 text-xs sm:text-sm cursor-pointer whitespace-nowrap"
+            title="學生卡系統 (Student Card System)：包含教師積分管理與風紀當值報到"
+          >
+            <Laptop className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-200 animate-pulse" />
+            <span className="hidden sm:inline">學生卡系統</span>
+          </button>
+
           {/* Sound & Music Toggle */}
           <button
             type="button"
@@ -387,18 +468,6 @@ export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
             title={soundEnabled ? '音效與音樂已開啟 (點擊關閉)' : '音效與音樂已關閉 (點擊開啟)'}
           >
             {soundEnabled ? <Volume2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600" /> : <VolumeX className="w-4 h-4 sm:w-5 sm:h-5 text-slate-400" />}
-          </button>
-
-          {/* Reversibility Switch: Toggle back to Classic Landing */}
-          <button
-            type="button"
-            data-role="switch-classic-btn"
-            onClick={onSwitchToClassic}
-            className="flex items-center gap-1.5 sm:gap-2 bg-white/90 hover:bg-white text-slate-800 hover:text-indigo-600 font-bold px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-2xl shadow-md border border-white/60 transition-all hover:scale-105 active:scale-95 text-xs sm:text-sm cursor-pointer whitespace-nowrap"
-            title="切換回經典登入頁面"
-          >
-            <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-500" />
-            <span className="hidden sm:inline">切換經典版面</span>
           </button>
         </div>
       </header>
@@ -544,7 +613,7 @@ export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
             data-role="mascot-figure"
             className="relative cursor-pointer group flex flex-col items-center transform-gpu will-change-transform"
             onClick={handleMascotClick}
-            title={`${currentCostume.name} - 點擊前往學生積點獎勵系統`}
+            title={`${currentCostume.name} - 點擊切換換裝造型`}
             onMouseEnter={() => setHoveredRole('MASCOT')}
             onMouseLeave={() => setHoveredRole(null)}
             animate={{
@@ -573,7 +642,7 @@ export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ duration: 0.3 }}
                 src={getPublicAssetUrl(currentCostume.imagePath)}
-                alt={`天主教善導小學校園吉祥物 恩恩 (${currentCostume.name}) - 點擊前往學生積點獎勵系統`}
+                alt={`天主教善導小學校園吉祥物 恩恩 (${currentCostume.name}) - 點擊切換換裝造型`}
                 decoding="async"
                 className="h-28 sm:h-40 md:h-52 lg:h-64 xl:h-72 max-h-[25vh] sm:max-h-[34vh] md:max-h-[40vh] w-auto object-contain drop-shadow-2xl select-none"
               />
@@ -758,6 +827,41 @@ export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Student Card System Modal */}
+      <StudentCardSystemModal
+        isOpen={showStudentCardModal}
+        onClose={() => setShowStudentCardModal(false)}
+        onOpenTeacherCreditSystem={() => {
+          if (onOpenTeacherCreditSystem) {
+            onOpenTeacherCreditSystem();
+          } else {
+            setViewState('POINTS_REWARD_SYSTEM');
+          }
+        }}
+        onOpenPrefectCheckin={() => {
+          if (onOpenPrefectCheckin) {
+            onOpenPrefectCheckin();
+          } else {
+            setViewState('POINTS_REWARD_SYSTEM');
+          }
+        }}
+        onOpenGuidanceDiscipline={() => {
+          if (onOpenGuidanceDiscipline) {
+            onOpenGuidanceDiscipline();
+          } else {
+            setViewState('POINTS_REWARD_SYSTEM');
+          }
+        }}
+        onOpenKioskSystem={() => {
+          if (onOpenKioskSystem) {
+            onOpenKioskSystem();
+          } else {
+            setViewState('POINTS_REWARD_SYSTEM');
+          }
+        }}
+        currentUser={auth.currentUser}
+      />
     </div>
   );
 };

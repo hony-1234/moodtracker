@@ -1,0 +1,6 @@
+{
+  "artifactType":  "ARTIFACT_TYPE_OTHER",
+  "summary":  "A comprehensive security and functional review of the Mood Tracker web application, identifying critical vulnerabilities such as open Firestore rules, client-side cleartext password validation, Gmail OAuth access token expiration, and student individual PIN bypass mechanisms, along with step-by-step remediation strategies.",
+  "updatedAt":  "2026-05-25T01:51:47.765061800Z",
+  "requestFeedback":  true
+}

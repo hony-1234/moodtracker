@@ -1,6 +1,6 @@
 import React from 'react';
-import { Shield, Search, AlertCircle, CheckCircle, AlertTriangle, Activity } from 'lucide-react';
-import { getWarningLevel, getWarningWeight } from '../../../utils/sensitivityEngine';
+import { Shield, Search, AlertCircle, CheckCircle, AlertTriangle, Activity, HeartPulse, Home } from 'lucide-react';
+import { getWarningLevel, getWarningWeight, analyzeTextNlp } from '../../../utils/sensitivityEngine';
 import { getMoodColor, MOOD_EMOJIS } from '../../../constants/moodConstants';
 import { getDisplayDate } from '../../../utils/dateHelpers';
 import { findStudentByClassAndNumber } from '../../../data/studentsRoster';
@@ -201,7 +201,8 @@ export const ReportList: React.FC<ReportListProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {detailStudentReports.map(h => {
                 const commentText = h.comment || h.有事情想向老師分享 || "";
-                const wL = getWarningLevel(commentText);
+                const hNlp = analyzeTextNlp(commentText);
+                const wL = hNlp.level;
                 const scr = parseInt(String(h.moodScore || h.心情指數 || "5"));
                 return (
                   <div key={h.id} className="bg-white p-4 rounded-xl border border-slate-200">
@@ -220,8 +221,20 @@ export const ReportList: React.FC<ReportListProps> = ({
                       「{commentText || "今日無填寫留言內容。"}」
                     </p>
                     {wL !== 'none' && (
-                      <span className="block mt-2 text-[10px] bg-red-100 text-red-600 font-bold px-2 py-0.5 rounded-full w-max">
-                        系統標記預警 [{wL.toUpperCase()}]
+                      <span className={`block mt-2 text-[10px] font-bold px-2 py-0.5 rounded-full w-max ${
+                        wL === 'red' ? 'bg-red-100 text-red-700' :
+                        (hNlp.category === 'family_crisis' ? 'bg-purple-100 text-purple-700' :
+                         hNlp.category === 'mental_health' ? 'bg-amber-100 text-amber-700' :
+                         hNlp.category === 'bullying' ? 'bg-orange-100 text-orange-700' :
+                         hNlp.category === 'mild_stress' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700')
+                      }`}>
+                        系統標記預警 [{
+                          wL === 'red' ? '紅色高危言論' :
+                          (hNlp.category === 'family_crisis' ? '親友健康變故' :
+                           hNlp.category === 'mental_health' ? '身心高度壓力' :
+                           hNlp.category === 'bullying' ? '疑似霸凌' :
+                           hNlp.category === 'mild_stress' ? '常態學業疲累' : '關注留言')
+                        }]
                       </span>
                     )}
                     {h.actionTaken && (
@@ -240,7 +253,7 @@ export const ReportList: React.FC<ReportListProps> = ({
         <div className="bg-white border border-slate-200 rounded-2xl p-6">
           <div className="flex justify-between items-center mb-6">
             <h4 className="text-sm font-black text-[#0F172A] tracking-wider uppercase">
-              {selectedClass === 'GCCPS' ? (activeTab === 'ALL_COMMENTS' ? '💬 全校學生心情留言一覽' : '🚨 嚴重預警事件一覽') : '📋 登記心情清單面板'}
+              {selectedClass === 'GCCPS' ? (activeTab === 'ALL_COMMENTS' ? '💬 全校學生心情留言一覽' : '🚨 危機與身心關注事件一覽') : '📋 登記心情清單面板'}
             </h4>
             <span className="text-xs font-extrabold text-[#64748B] bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-200">
               目前符合搜尋數據：{filteredData.length} 筆
@@ -251,7 +264,8 @@ export const ReportList: React.FC<ReportListProps> = ({
             {filteredData.map(item => {
               const score = parseInt(String(item.moodScore || item.心情指數 || "5"));
               const commentText = item.comment || item.有事情想向老師分享 || "";
-              const warningLevel = getWarningLevel(commentText);
+              const itemNlp = analyzeTextNlp(commentText);
+              const warningLevel = itemNlp.level;
               const isResolved = item.status === "Resolved";
 
               // Decide warning visuals
@@ -260,11 +274,22 @@ export const ReportList: React.FC<ReportListProps> = ({
 
               if (!isResolved) {
                 if (warningLevel === 'red') {
-                  warningBadge = <span className="bg-red-100 text-red-700 text-[10px] font-black px-2.5 py-1 rounded-full flex items-center gap-1"><AlertCircle className="w-3.5 h-3.5" /> 嚴重安全隱患警告</span>;
+                  warningBadge = <span className="bg-red-100 text-red-700 text-[10px] font-black px-2.5 py-1 rounded-full flex items-center gap-1"><AlertCircle className="w-3.5 h-3.5" /> 🚨 嚴重安全隱患警告</span>;
                   cardBackground = "bg-red-50/50 border-red-300";
                 } else if (warningLevel === 'yellow') {
-                  warningBadge = <span className="bg-amber-100 text-amber-700 text-[10px] font-black px-2.5 py-1 rounded-full flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> 疑似不當言論</span>;
-                  cardBackground = "bg-amber-50/50 border-amber-300";
+                  if (itemNlp.category === 'family_crisis') {
+                    warningBadge = <span className="bg-purple-100 text-purple-700 text-[10px] font-black px-2.5 py-1 rounded-full flex items-center gap-1"><Home className="w-3.5 h-3.5" /> 🏥 親友健康/重大變故</span>;
+                    cardBackground = "bg-purple-50/50 border-purple-300";
+                  } else if (itemNlp.category === 'mental_health') {
+                    warningBadge = <span className="bg-amber-100 text-amber-700 text-[10px] font-black px-2.5 py-1 rounded-full flex items-center gap-1"><HeartPulse className="w-3.5 h-3.5" /> 💛 身心健康/壓力關注</span>;
+                    cardBackground = "bg-amber-50/50 border-amber-300";
+                  } else if (itemNlp.category === 'bullying') {
+                    warningBadge = <span className="bg-orange-100 text-orange-700 text-[10px] font-black px-2.5 py-1 rounded-full flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> ⚠️ 疑似霸凌或被孤立</span>;
+                    cardBackground = "bg-orange-50/50 border-orange-300";
+                  } else {
+                    warningBadge = <span className="bg-amber-100 text-amber-700 text-[10px] font-black px-2.5 py-1 rounded-full flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> 💬 疑似不當言論</span>;
+                    cardBackground = "bg-amber-50/50 border-amber-300";
+                  }
                 } else if (warningLevel === 'green') {
                   warningBadge = <span className="bg-emerald-100 text-emerald-700 text-[10px] font-black px-2.5 py-1 rounded-full flex items-center gap-1"><Activity className="w-3.5 h-3.5" /> 輕微學業疲累</span>;
                   cardBackground = "bg-emerald-50/50 border-emerald-300";

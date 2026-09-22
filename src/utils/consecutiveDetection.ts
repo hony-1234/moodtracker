@@ -4,7 +4,7 @@ export interface ConsecutiveOptions {
   lowScoreThreshold?: number; // e.g. score <= 3 (default: 3)
   criticalScoreThreshold?: number; // e.g. score <= 2 (default: 2)
   minStreakDays?: number; // e.g. 3 consecutive days (default: 3)
-  detectSevereDrop?: boolean; // detect >= 3 points drop (default: true)
+  detectSevereDrop?: boolean; // detect >= 3 points drop (default: false)
   onlySchoolDays?: boolean; // only count school days: Monday-Friday (default: true)
   maxCalendarDaysGap?: number; // max calendar days allowed between consecutive submissions (default: 7 days)
 }
@@ -46,27 +46,43 @@ export const getEntryTimeMs = (r: any): number => {
   return 0;
 };
 
+export const normalizeDateStr = (raw: any): string => {
+  if (!raw) return '';
+  const str = String(raw).trim();
+  const parts = str.split(/[\/\-]/);
+  if (parts.length === 3) {
+    const y = parts[0];
+    const m = parts[1].padStart(2, '0');
+    const day = parts[2].padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  return str;
+};
+
 // Helper to determine if an entry falls on a school day (Monday to Friday, 1..5)
 export const isSchoolDay = (item: any): boolean => {
-  const ms = getEntryTimeMs(item);
-  let d: Date;
-  if (ms > 0) {
-    d = new Date(ms);
-  } else {
-    const dStr = getEntryDateStr(item);
-    if (!dStr) return true;
-    d = new Date(dStr);
+  const dStr = getEntryDateStr(item);
+  if (dStr) {
+    const d = new Date(dStr);
+    if (!isNaN(d.getTime())) {
+      const day = d.getDay();
+      return day >= 1 && day <= 5;
+    }
   }
-  if (isNaN(d.getTime())) return true;
-  const day = d.getDay(); // 0 is Sunday, 6 is Saturday
-  return day >= 1 && day <= 5;
+  const ms = getEntryTimeMs(item);
+  if (ms > 0) {
+    const d = new Date(ms);
+    const day = d.getDay();
+    return day >= 1 && day <= 5;
+  }
+  return true;
 };
 
 // Helper to get formatted display date YYYY-MM-DD
 export const getEntryDateStr = (r: any): string => {
   if (!r) return '';
-  if (r.date) return String(r.date);
-  if (r.日期) return String(r.日期);
+  const raw = r.date || r.日期;
+  if (raw) return normalizeDateStr(raw);
   const ms = getEntryTimeMs(r);
   if (ms > 0) {
     const d = new Date(ms);
@@ -92,7 +108,7 @@ export function detectConsecutiveLowMood(
     lowScoreThreshold = 3,
     criticalScoreThreshold = 2,
     minStreakDays = 3,
-    detectSevereDrop = true,
+    detectSevereDrop = false,
     onlySchoolDays = true,
     maxCalendarDaysGap = 7,
   } = options;
@@ -274,7 +290,7 @@ export function checkSingleStudentAlert(
     lowScoreThreshold: 3,
     criticalScoreThreshold: 2,
     minStreakDays: 3,
-    detectSevereDrop: true
+    detectSevereDrop: false
   });
 
   if (results.length > 0) {

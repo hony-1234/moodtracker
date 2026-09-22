@@ -1,0 +1,13 @@
+=== Matches in C:\Users\Jerry\.gemini\antigravity\scratch\student-points-system\index.html ===
+Line 35: 👩‍🏫 老師加分能量站
+Line 146: <i class="fas fa-exclamation-circle" style="color: #ef4444;"></i> ✨ 魔法感應模式：請先選好星星和特質
+Line 181: <p>老師們可以在這裡上架最受學生歡迎的寶貝禮物、設定星星能量值、調整存量，隨時更新最新玩具或書籍！</p>
+Line 200: <p>一目了然掌握全校同學的閃亮成就！可依據年級、班級或同學，精準統計星星，並一鍵導出多工作表的 Excel 自動排表！</p>
+=== Matches in C:\Users\Jerry\.gemini\antigravity\scratch\student-points-system\app.js ===
+Line 550: awardBtn.innerHTML = `<i class="fas fa-exclamation-circle" style="color: #ef4444;"></i> ✨ 魔法感應模式：請先選好星星和特質`;
+Line 582: <div class="points-label" style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-top: 2px;">我的星星能量</div>
+Line 782: 刷一刷學生卡，就能瞬間召喚出你獲得的<strong>「⭐ 星星能量」</strong>，並直接換走你最心儀的神奇禮物喔！
+Line 802: <div class="bal-label" style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-top: 4px;">可用星星能量</div>
+Line 811: <span style="font-size: 18px;">📜</span> 我的星星獲得紀錄
+Line 823: <p style="font-size: 13px; color: var(--text-muted); font-weight: 600;">點擊你想得到的寶物，用星星能量把它帶回家吧！</p>
+Line 1519: <p style="font-size: 13px; color: var(--text-muted); margin: 6px 0 0 0;">✨ 激發神奇閱讀魔法能量！這裡展示了每個年級在「圖書」世界中獲得最高星星的閃亮閱讀小天使！📖✨</p>

@@ -1,0 +1,4 @@
+{
+  "summary": "Write comparison result with full Unicode support to comparison_report.txt to avoid Windows CP1252 terminal exceptions.",
+  "updatedAt": "2026-08-31T03:19:04.500280Z"
+}

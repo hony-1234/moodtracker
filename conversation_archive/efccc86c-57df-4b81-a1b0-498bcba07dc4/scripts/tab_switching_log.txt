@@ -1,0 +1,2 @@
+Line 444: document.querySelectorAll('.nav-btn').forEach(btn => {
+Line 2294: document.querySelectorAll('.nav-btn').forEach(btn => {

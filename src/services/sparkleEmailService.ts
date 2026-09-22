@@ -296,80 +296,146 @@ export const dispatchSparkleAlertEmail = async (params: SparkleDispatchParams): 
   }
 };
 
+if (typeof window !== 'undefined') {
+  (window as any).dispatchSparkleAlertEmail = dispatchSparkleAlertEmail;
+}
+
 /**
  * Generate a rich, realistic sample of the Gemini Spark Daily Morning Executive Report
  */
 export const getSampleDailyMorningReport = (): DailyMorningReport => {
   const today = new Date().toISOString().split('T')[0];
+  
+  const classList = [
+    '1A','1B','1C',
+    '2A','2B','2C','2D',
+    '3A','3B','3C','3D',
+    '4A','4B','4C','4D',
+    '5A','5B','5C','5D',
+    '6A','6B','6C','6D'
+  ];
+
+  const unsubmitted = ['1B', '3B', '5B'];
+
+  const classStats = classList.map(cls => {
+    const isUnsub = unsubmitted.includes(cls);
+    const total = isUnsub ? 0 : Math.floor(Math.random() * 8) + 18;
+    const avg = isUnsub ? 0 : parseFloat((Math.random() * 2.5 + 7.5).toFixed(1));
+    const lowCount = isUnsub ? 0 : (Math.random() > 0.7 ? 1 : 0);
+    return {
+      class: cls,
+      totalSubmissions: total,
+      avgMood: avg,
+      lowMoodCount: lowCount,
+      status: isUnsub ? ('NOT_SUBMITTED' as const) : ('SUBMITTED' as const)
+    };
+  });
+
+  const seriousCases = [
+    {
+      class: '6C',
+      studentNo: '25',
+      chineseName: '黃鈞惠',
+      englishName: 'Wong Kwan Wai',
+      studentId: 'gccps_6c_25',
+      currentMood: 2,
+      reason: '🕊️ 特殊身心/家庭重大事件通報 (喪親哀傷輔導重要個案)',
+      urgency: 'CRITICAL' as const,
+      comment: '💭 心裡有事想告訴老師爺爺死了，覺得很難過，一直想哭...',
+      aiSuggestedAction: '高危緊急！請班主任與駐校社工於第一小息展開 1 對 1 溫暖面談，啟動喪親哀傷輔導支援。'
+    },
+    {
+      class: '1A',
+      studentNo: '08',
+      chineseName: '林鈺瑶',
+      englishName: 'Lam Yuk Yiu',
+      studentId: 'gccps_1a_08',
+      currentMood: 1,
+      reason: '😭 自評極度難過焦慮 (1 / 10 分) 伴隨身體不適受傷',
+      urgency: 'CRITICAL' as const,
+      comment: '傷口流血，好痛',
+      aiSuggestedAction: '請班主任或科任老師立即檢視學生傷口與健康狀況，必要時通知校務處或家長協助包紮處理。'
+    }
+  ];
+
+  const consecutiveLowStudents = [
+    {
+      class: '4D',
+      studentNo: '16',
+      chineseName: '陳明浩',
+      englishName: 'Chan Ming Ho',
+      studentId: 'gccps_4d_16',
+      streakCount: 3,
+      scores: [2, 2, 1],
+      dates: ['2026-09-11', '2026-09-14', '2026-09-15'],
+      comments: ['測驗沒考好被媽媽罵', '很累睡不著', '不想上學'],
+      urgency: 'CRITICAL' as const,
+      reason: '連續 3 個上課日自評分數低於 3 分 (2分 → 2分 → 1分) [僅計上課日]',
+      aiSuggestedAction: '學生已連續 3 個上課日自評低落 (< 3分)，建議輔導組與班主任排定今日深入晤談，並與家長建立良性溝通。'
+    }
+  ];
+
+  const priorityStudents = [
+    ...seriousCases.map(sc => ({
+      class: sc.class,
+      studentNo: sc.studentNo,
+      chineseName: sc.chineseName,
+      englishName: sc.englishName,
+      studentId: sc.studentId,
+      currentMood: sc.currentMood,
+      reason: sc.reason,
+      urgency: sc.urgency,
+      recentScores: [sc.currentMood],
+      studentComment: sc.comment,
+      aiSuggestedAction: sc.aiSuggestedAction
+    })),
+    ...consecutiveLowStudents.map(cl => ({
+      class: cl.class,
+      studentNo: cl.studentNo,
+      chineseName: cl.chineseName,
+      englishName: cl.englishName,
+      studentId: cl.studentId,
+      currentMood: cl.scores[cl.scores.length - 1],
+      reason: cl.reason,
+      urgency: cl.urgency,
+      recentScores: cl.scores,
+      studentComment: cl.comments[cl.comments.length - 1] || '',
+      aiSuggestedAction: cl.aiSuggestedAction
+    }))
+  ];
+
   return {
     reportId: `sample_morning_report_${today}_${Date.now()}`,
-    reportDate: `${today} (每日晨報範例展示)`,
+    reportDate: `${today} (每日晨報完整版範例)`,
     generatedAt: new Date().toISOString(),
-    totalSubmissions: 342,
-    overallSchoolAvgMood: 4.1,
-    highRiskCount: 1,
-    consecutiveLowCount: 2,
+    totalSubmissions: 437,
+    overallSchoolAvgMood: 8.4,
+    highRiskCount: seriousCases.length,
+    consecutiveLowCount: consecutiveLowStudents.length,
     gradeStats: [
-      { grade: 'P.1', totalSubmissions: 58, avgMood: 4.4, lowMoodCount: 1 },
-      { grade: 'P.2', totalSubmissions: 56, avgMood: 4.3, lowMoodCount: 2 },
-      { grade: 'P.3', totalSubmissions: 57, avgMood: 4.2, lowMoodCount: 1 },
-      { grade: 'P.4', totalSubmissions: 60, avgMood: 3.9, lowMoodCount: 3 },
-      { grade: 'P.5', totalSubmissions: 54, avgMood: 3.8, lowMoodCount: 4 },
-      { grade: 'P.6', totalSubmissions: 57, avgMood: 3.7, lowMoodCount: 5 }
+      { grade: 'P.1', totalSubmissions: 68, avgMood: 8.8, lowMoodCount: 1 },
+      { grade: 'P.2', totalSubmissions: 72, avgMood: 8.6, lowMoodCount: 0 },
+      { grade: 'P.3', totalSubmissions: 70, avgMood: 8.5, lowMoodCount: 0 },
+      { grade: 'P.4', totalSubmissions: 75, avgMood: 8.1, lowMoodCount: 1 },
+      { grade: 'P.5', totalSubmissions: 76, avgMood: 8.2, lowMoodCount: 0 },
+      { grade: 'P.6', totalSubmissions: 76, avgMood: 8.0, lowMoodCount: 1 }
     ],
-    priorityStudents: [
-      {
-        class: '5B',
-        studentNo: '14',
-        chineseName: '陳志軒',
-        englishName: 'Chan Chi Hin',
-        studentId: 'gccps_5b_14',
-        currentMood: 1,
-        reason: '🚨 觸發紅色高危言論警報 (偵測到絕望無助語意)',
-        urgency: 'CRITICAL',
-        recentScores: [3, 2, 1],
-        studentComment: '功課壓力很大，覺得很累好想放棄，不知道找誰說...',
-        aiSuggestedAction: '高危緊急個案！請班主任與駐校社工於今早晨讀時段優先進行 1 對 1 關心面談，評估情緒風險。'
-      },
-      {
-        class: '3A',
-        studentNo: '08',
-        chineseName: '林巧兒',
-        englishName: 'Lam Hiu Yee',
-        studentId: 'gccps_3a_08',
-        currentMood: 2,
-        reason: '⚠️ 連續 3 天低落情緒 (Streak Alert)',
-        urgency: 'ATTENTION',
-        recentScores: [2, 2, 2],
-        studentComment: '好朋友最近都不理我，自己一個人好孤單。',
-        aiSuggestedAction: '建議科任及輔導組協助進行同儕人際融入引導，鼓勵參與常規午間 4Rs 歡樂手作坊。'
-      },
-      {
-        class: '6C',
-        studentNo: '21',
-        chineseName: '黃子謙',
-        englishName: 'Wong Tsz Him',
-        studentId: 'gccps_6c_21',
-        currentMood: 2,
-        reason: '⚠️ 連續 3 天低落情緒 (升中呈分壓力)',
-        urgency: 'ATTENTION',
-        recentScores: [3, 2, 2],
-        studentComment: '昨晚溫習英文到很晚，睡眠不足頭很痛。',
-        aiSuggestedAction: '適時引導學習時間管理與睡眠調適，協同家長留意作息，避免過度疲倦。'
-      }
-    ],
-    executiveSummary: '今日全校整體心靈幸福指數維持在 4.1 分之健康水位。初小年級（P.1-P.3）整體精神充沛，充滿校園活力；高小年級（P.4-P.6）因應呈分試與日常學業進度，部分學生呈現輕微疲勞與焦慮趨勢。全校共標記 1 名需高度關注的高危個案及 2 名連續低落同學，輔導團隊已啟動今日優先支援清單。',
+    classStats,
+    unsubmittedClasses: unsubmitted,
+    consecutiveLowStudents,
+    seriousCases,
+    priorityStudents,
+    executiveSummary: '今日全校整體心靈幸福指數維持在 8.4 分（滿分 10 分）之優良水位。初小年級（P.1-P.3）整體精神充沛，充滿校園活力；高小年級整體情緒穩定。全校共標記 2 名需即時關懷的當日嚴重個案及 1 名連續 3 個上課日自評低於 3 分同學，輔導團隊與班主任已啟動晨間優先關顧機制。',
     keyObservations: [
-      '初小學童同儕氛圍融洽，早晨入校問候熱烈，展現高度正向情感連結。',
-      '高小年級（特別是 P.5 及 P.6）對學業期待感受較高，部分同學留言反映睡眠時長略顯不足。',
-      '全校未通報重大集體情緒異常，整體心理防護網運作穩健有效。'
+      '全校 23 個班級中已有 20 班完成今日簽到，尚有 1B, 3B, 5B 班待完成。',
+      '標記出 6C 班黃同學之家庭重大喪親事件及 1A 班林同學受傷情況，已立即通報第一線教職員。',
+      '全校未通報重大集體情緒異常，整體校園心理防護網運作穩健有效。'
     ],
     priorityInterventions: [
-      '請 5B 班主任與駐校社工於第一小息前完成對陳同學的晨光關懷與陪伴聆聽。',
-      '請 3A 及 6C 班主任在班級經營中多給予正向讚賞，促進良性同儕互動與減壓。',
-      '班主任課時間提醒學生實踐 4Rs 中的「Rest 充足休息」，建立規律作息好習慣。'
+      '請 6C 班主任與駐校社工於第一小息前完成對黃同學的哀傷陪伴與傾聽。',
+      '請 1A 班主任檢視林同學傷口，並聯繫校務處與家長關心身心狀況。',
+      '請 1B、3B、5B 班主任於晨會時段提醒學生登入花園完成心靈簽到。'
     ],
-    morningAssemblyTip: '親愛的同學們，早安！聖經教導我們：「你們要將一切憂慮卸給天主，因為祂必照顧你們。」在成長的路上，遇到困難與疲累是正常的，請記得身邊的老師與同學都隨時願意聆聽與陪伴你。今天就給身邊的好友一個溫暖的笑容吧！',
     status: 'generated'
   };
 };

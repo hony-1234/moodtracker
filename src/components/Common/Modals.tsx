@@ -181,9 +181,10 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ visible,
 };
 
 // --- 3. TODAY'S UPDATE SUMMARY MODAL (GCCPS) ---
-interface TodayReportsByClassSummaryItem {
+export interface TodayReportsByClassSummaryItem {
   cls: string;
   count: number;
+  total?: number;
   avg: number | null;
   missing: number[];
 }
@@ -240,14 +241,20 @@ export const UpdateSummaryModal: React.FC<UpdateSummaryModalProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-sans">
-                {todayReportsByClassSummary.map(({ cls, count, avg, missing }) => (
+                {todayReportsByClassSummary.map(({ cls, count, total, avg, missing }) => (
                   <tr key={cls} className="hover:bg-slate-50/50 transition-colors">
                     <td className="px-4 py-3 font-black text-slate-800">{cls} 班</td>
                     <td className="px-4 py-3">
                       {count > 0 ? (
-                        <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 font-extrabold text-[10px] px-2 py-0.5 rounded-full">
-                          ● 已同步登記
-                        </span>
+                        missing && missing.length === 0 ? (
+                          <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 font-extrabold text-[10px] px-2 py-0.5 rounded-full">
+                            ● 全班已完成
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 bg-teal-100 text-teal-800 font-extrabold text-[10px] px-2 py-0.5 rounded-full">
+                            ● 已同步登記
+                          </span>
+                        )
                       ) : (
                         <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-800 font-extrabold text-[10px] px-2 py-0.5 rounded-full">
                           ○ 尚未登分更新
@@ -255,10 +262,14 @@ export const UpdateSummaryModal: React.FC<UpdateSummaryModalProps> = ({
                       )}
                     </td>
                     <td className="px-4 py-3 text-center font-bold text-slate-700">
-                      {count} 位學童
+                      {count}{typeof total === 'number' && total > 0 ? ` / ${total}` : ''} 位學童
                     </td>
                     <td className="px-4 py-3 text-left font-bold text-xs text-rose-500">
-                      {missing && missing.length > 0 ? missing.join(", ") : <span className="text-emerald-500">全勤</span>}
+                      {missing && missing.length > 0 ? (
+                        <span>{missing.map((m) => `${m}號`).join(", ")}</span>
+                      ) : (
+                        <span className="text-emerald-500 font-extrabold">全勤 ✨</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-center font-bold">
                       {avg !== null ? (

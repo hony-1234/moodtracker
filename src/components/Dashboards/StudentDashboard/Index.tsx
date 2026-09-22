@@ -1,5 +1,5 @@
 import React, { useState, FormEvent } from 'react';
-import { CheckCircle, Smile, BookOpen, TrendingUp, LogOut, Award, User, Sparkles } from 'lucide-react';
+import { CheckCircle, Smile, BookOpen, TrendingUp, LogOut, Award, User, Sparkles, MapPin, ArrowLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { MoodLogger } from './MoodLogger';
 import { ReportCard } from './ReportCard';
@@ -11,6 +11,8 @@ import { auth } from '../../../firebase/config';
 import ClassroomBookExperience from '../../Portals/ClassroomBookExperience';
 
 interface StudentDashboardProps {
+  onOpenPointsSystem?: () => void;
+  onReturnToMap?: () => void;
   selectedClass: string;
   activeStudentNumber: string | number;
   studentSuccessMessage: boolean;
@@ -28,6 +30,8 @@ interface StudentDashboardProps {
 }
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({
+  onOpenPointsSystem,
+  onReturnToMap,
   selectedClass,
   activeStudentNumber,
   studentSuccessMessage,
@@ -81,6 +85,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         reports={reports}
         showStudentReport={showStudentReport}
         setShowStudentReport={setShowStudentReport}
+        onReturnToMap={onReturnToMap}
         onSwitchToDashboard={(tab?: 'MOOD' | 'REPORT' | 'DIARIES') => {
           if (tab) setActiveTab(tab);
           setDisplayMode('STANDARD_DASHBOARD');
@@ -144,6 +149,31 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             <Award className="w-4 h-4 text-amber-600" />
             <span>累計記錄 {totalCheckIns} 次</span>
           </div>
+
+          
+          {onReturnToMap && (
+            <button
+              type="button"
+              onClick={onReturnToMap}
+              className="px-3.5 py-1.5 rounded-xl text-xs font-black text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 group"
+              title="返回善導校園探索地圖"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5] group-hover:-translate-x-0.5 transition-transform" />
+              <span>返回校園地圖</span>
+            </button>
+          )}
+
+          {onOpenPointsSystem && (
+            <button
+              type="button"
+              onClick={onOpenPointsSystem}
+              className="px-3.5 py-1.5 rounded-xl text-xs font-black text-purple-900 bg-purple-100/90 hover:bg-purple-200 border border-purple-300 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+              title="進入天主教善導小學積點與禮品展館"
+            >
+              <Award className="w-3.5 h-3.5 text-purple-700" />
+              <span>🎁 善導積點與禮品</span>
+            </button>
+          )}
 
           <button
             type="button"

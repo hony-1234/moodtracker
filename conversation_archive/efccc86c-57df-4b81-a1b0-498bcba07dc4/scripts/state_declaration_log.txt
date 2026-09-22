@@ -1,0 +1,120 @@
+Line 1: // 天主教善導小學積點系統 - 應用主邏輯控制
+Line 2: 
+Line 3: // 全局狀態管理
+Line 4: const state = {
+Line 5: students: [],
+Line 6: gifts: [],
+Line 7: transactions: [],
+Line 8: activeTab: 'award-points',
+Line 9: activeReportTab: 'by-students',
+Line 10: scannedStudent: null, // 教師發放積分卡
+Line 11: kioskStudent: null,   // 學生查詢與兌換卡
+Line 12: isFirebase: false,
+Line 13: firebaseDb: null,
+Line 14: searchQuery: '',
+Line 15: classFilter: '',
+Line 16: yearFilter: ''
+Line 17: };
+Line 18: 
+Line 19: // =========================================================================
+Line 20: // 數據適配層：支持 LocalStorage 及 Firebase Firestore 雙重同步
+Line 21: // =========================================================================
+Line 22: const DB = {
+Line 23: async init() {
+Line 24: // 強制清除任何遺留的舊手動配置，保障自動無縫連線到您新建立的 schoolcreditsystem 專案
+Line 25: localStorage.removeItem('student_points_firebase_config');
+Line 26: 
+Line 27: // 1. 立即初始化本地數據，保障 UI 瞬間可用，絕對不阻塞
+Line 28: this.initLocalStorage();
+Line 29: state.isFirebase = false;
+Line 30: this.updateStatusIndicator('connecting');
+Line 31: },
+Line 32: 
+Line 33: initLocalStorage() {
+Line 34: if (!localStorage.getItem('student_points_db_students')) {
+Line 35: localStorage.setItem('student_points_db_students', JSON.stringify(window.DEFAULT_STUDENTS));
+Line 36: }
+Line 37: if (!localStorage.getItem('student_points_db_gifts')) {
+Line 38: localStorage.setItem('student_points_db_gifts', JSON.stringify(window.DEFAULT_GIFTS));
+Line 39: }
+Line 40: if (!localStorage.getItem('student_points_db_transactions')) {
+Line 41: localStorage.setItem('student_points_db_transactions', JSON.stringify(window.DEFAULT_TRANSACTIONS));
+Line 42: }
+Line 43: 
+Line 44: state.students = JSON.parse(localStorage.getItem('student_points_db_students'));
+Line 45: state.gifts = JSON.parse(localStorage.getItem('student_points_db_gifts'));
+Line 46: state.transactions = JSON.parse(localStorage.getItem('student_points_db_transactions'));
+Line 47: },
+Line 48: 
+Line 49: async initFirebase(config) {
+Line 50: try {
+Line 51: // 動態導入 Firebase SDK
+Line 52: const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js");
+Line 53: const { getFirestore, collection, getDocs, doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+Line 54: 
+Line 55: const app = initializeApp(config);
+Line 56: state.firebaseDb = getFirestore(app);
+Line 57: 
+Line 58: // 嘗試讀取學生列表以驗證連接權限
+Line 59: const testRef = collection(state.firebaseDb, "students");
+Line 60: const snapshot = await getDocs(testRef);
+Line 61: 
+Line 62: // 若 Firestore 雲端為空，自動導入預設繁體中文數據集進行引導 seeding
+Line 63: if (snapshot.empty) {
+Line 64: console.log("Firestore 雲端為空。正在寫入繁體中文預設引導數據庫...");
+Line 65: for (const student of window.DEFAULT_STUDENTS) {
+Line 66: await setDoc(doc(state.firebaseDb, "students", student.id), student);
+Line 67: }
+Line 68: for (const gift of window.DEFAULT_GIFTS) {
+Line 69: await setDoc(doc(state.firebaseDb, "gifts", gift.id), gift);
+Line 70: }
+Line 71: for (const tx of window.DEFAULT_TRANSACTIONS) {
+Line 72: await setDoc(doc(state.firebaseDb, "transactions", tx.id), tx);
+Line 73: }
+Line 74: }
+Line 75: 
+Line 76: await this.syncFromFirebase();
+Line 77: return true;
+Line 78: } catch (e) {
+Line 79: console.error("Firebase 初始化或連接異常:", e);
+Line 80: return false;
+Line 81: }
+Line 82: },
+Line 83: 
+Line 84: async syncFromFirebase() {
+Line 85: const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+Line 86: 
+Line 87: // 同步學生
+Line 88: const studentsSnap = await getDocs(collection(state.firebaseDb, "students"));
+Line 89: state.students = [];
+Line 90: studentsSnap.forEach(doc => state.students.push(doc.data()));
+Line 91: 
+Line 92: // 同步獎品
+Line 93: const giftsSnap = await getDocs(collection(state.firebaseDb, "gifts"));
+Line 94: state.gifts = [];
+Line 95: giftsSnap.forEach(doc => state.gifts.push(doc.data()));
+Line 96: 
+Line 97: // 同步交易日誌
+Line 98: const txSnap = await getDocs(collection(state.firebaseDb, "transactions"));
+Line 99: state.transactions = [];
+Line 100: txSnap.forEach(doc => state.transactions.push(doc.data()));
+Line 101: 
+Line 102: // 依據時間戳從新到舊排序
+Line 103: state.transactions.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+Line 104: },
+Line 105: 
+Line 106: async saveFirebaseConfig(config) {
+Line 107: localStorage.setItem('student_points_firebase_config', JSON.stringify(config));
+Line 108: await this.initFirebaseAsync();
+Line 109: },
+Line 110: 
+Line 111: async clearFirebaseConfig() {
+Line 112: localStorage.removeItem('student_points_firebase_config');
+Line 113: state.isFirebase = false;
+Line 114: state.firebaseDb = null;
+Line 115: this.initLocalStorage();
+Line 116: this.updateStatusIndicator();
+Line 117: showToast("已切換回本地數據庫 Persisted 模式", "info");
+Line 118: },
+Line 119: 
+Line 120: async initFirebaseAsync() {

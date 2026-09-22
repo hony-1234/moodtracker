@@ -1,0 +1,4 @@
+{
+  "summary": "Python script to safely make a copy of Chrome's Local Storage LevelDB folder, parse the student_points_db_students key, and print actual stored class student counts.",
+  "updatedAt": "2026-08-31T10:35:15.925626300Z"
+}

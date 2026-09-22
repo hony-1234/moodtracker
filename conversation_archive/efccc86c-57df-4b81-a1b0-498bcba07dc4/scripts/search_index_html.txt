@@ -1,0 +1,171 @@
+Line 19: <div class="app-container">
+Line 23: <div class="logo-section">
+Line 24: <div class="logo-icon">
+Line 25: <i class="fas fa-graduation-cap"></i>
+Line 27: <div class="logo-text">
+Line 33: <nav class="nav-links">
+Line 34: <button class="nav-btn active" data-tab="award-points" id="nav-award-points">
+Line 35: <i class="fas fa-coins"></i> 教師發放積分
+Line 37: <button class="nav-btn" data-tab="student-shop" id="nav-student-shop">
+Line 38: <i class="fas fa-shopping-bag"></i> 學生自助超市
+Line 40: <button class="nav-btn" data-tab="presents-inventory" id="nav-presents-inventory">
+Line 41: <i class="fas fa-gift"></i> 獎品庫存管理
+Line 43: <button class="nav-btn" data-tab="summary-reports" id="nav-summary-reports">
+Line 44: <i class="fas fa-chart-bar"></i> 數據統計與導出
+Line 48: <div class="db-status" id="db-status-bar" title="點擊配置雲端數據庫同步 (Google Firestore)">
+Line 49: <div class="status-dot" id="status-dot"></div>
+Line 50: <span id="status-text">本地獨立數據庫模式</span>
+Line 55: <main class="main-content">
+Line 58: <section class="screen active" id="award-points-screen">
+Line 59: <div class="page-header">
+Line 60: <div class="page-title">
+Line 66: <div class="grid-main-side">
+Line 68: <div class="glass-card" style="display: flex; flex-direction: column; gap: 20px;">
+Line 69: <h3 class="text-gradient-purple" style="font-size: 18px; font-weight: 700;">積分發放控制面板</h3>
+Line 71: <div class="scan-area-container">
+Line 72: <div class="scan-radar">
+Line 73: <div class="radar-circle"></div>
+Line 74: <div class="radar-circle"></div>
+Line 75: <div class="radar-circle"></div>
+Line 76: <div class="radar-core">
+Line 77: <i class="fas fa-broadcast-tower"></i>
+Line 85: <div class="point-presets">
+Line 86: <button class="preset-btn active" data-val="5">+5</button>
+Line 87: <button class="preset-btn" data-val="10">+10</button>
+Line 88: <button class="preset-btn" data-val="25">+25</button>
+Line 89: <button class="preset-btn" data-val="50">+50</button>
+Line 92: <div class="form-group" style="margin-bottom: 0;">
+Line 93: <input type="number" id="custom-points-input" class="input-style" placeholder="或手動輸入其它點數 (例如 15)" min="1">
+Line 99: <div class="category-selection">
+Line 100: <div class="category-chip active">
+Line 101: <i class="fas fa-book"></i> 良好功課表現
+Line 103: <div class="category-chip">
+Line 104: <i class="fas fa-hands-helping"></i> 樂於助人
+Line 106: <div class="category-chip">
+Line 107: <i class="fas fa-users"></i> 優秀團隊合作
+Line 109: <div class="category-chip">
+Line 110: <i class="fas fa-running"></i> 良好體育精神
+Line 114: <div class="form-group" style="margin-bottom: 0;">
+Line 115: <input type="text" id="custom-reason-input" class="input-style" placeholder="或手動輸入自定義嘉許備註原因">
+Line 119: <button class="btn-style" id="teacher-award-btn" disabled style="width: 100%; padding: 14px; font-size: 15px;">
+Line 120: <i class="fas fa-plus"></i> 確認發放選定積分
+Line 126: <div class="glass-card">
+Line 128: <div id="scanned-student-profile">
+Line 133: <div class="glass-card" style="flex: 1; display: flex; flex-direction: column;">
+Line 135: <div class="console-box" id="console-log-box" style="flex: 1;">
+Line 144: <section class="screen" id="student-shop-screen">
+Line 145: <div id="kiosk-display-body">
+Line 151: <section class="screen" id="presents-inventory-screen">
+Line 152: <div class="page-header">
+Line 153: <div class="page-title">
+Line 157: <button class="btn-style" id="add-gift-trigger-btn">
+Line 158: <i class="fas fa-plus-circle"></i> 上架全新獎品
+Line 162: <div class="glass-card">
+Line 163: <div class="inventory-grid" id="inventory-manager-grid">
+Line 170: <section class="screen" id="summary-reports-screen">
+Line 171: <div class="page-header">
+Line 172: <div class="page-title">
+Line 177: <button class="btn-style secondary" id="report-template-btn" title="下載 Excel 匯入學生名冊的空白範本表格">
+Line 178: <i class="fas fa-file-download"></i> 下載匯入範本
+Line 180: <button class="btn-style secondary" id="report-import-trigger-btn" style="background: rgba(139, 92, 246, 0.1); border-color: rgba(139, 92, 246, 0.2); color: var(--primary);">
+Line 181: <i class="fas fa-file-import"></i> 批次匯入學生 Excel
+Line 183: <input type="file" id="report-import-file" accept=".xlsx, .xls" style="display: none;">
+Line 185: <button class="btn-style success" id="report-export-btn">
+Line 186: <i class="fas fa-file-excel"></i> 一鍵導出 Excel 總報表
+Line 192: <div class="summary-stats-grid">
+Line 193: <div class="stat-card">
+Line 194: <div class="stat-icon"><i class="fas fa-globe"></i></div>
+Line 195: <div class="stat-info-text">
+Line 196: <h4 id="stat-total-points">0</h4>
+Line 200: <div class="stat-card">
+Line 201: <div class="stat-icon"><i class="fas fa-wallet"></i></div>
+Line 202: <div class="stat-info-text">
+Line 203: <h4 id="stat-active-balance">0</h4>
+Line 207: <div class="stat-card">
+Line 208: <div class="stat-icon"><i class="fas fa-shopping-cart"></i></div>
+Line 209: <div class="stat-info-text">
+Line 210: <h4 id="stat-total-redeemed">0</h4>
+Line 214: <div class="stat-card">
+Line 215: <div class="stat-icon"><i class="fas fa-chart-line"></i></div>
+Line 216: <div class="stat-info-text">
+Line 217: <h4 id="stat-average-points">0</h4>
+Line 224: <div class="glass-card">
+Line 225: <div class="reports-tabs-header">
+Line 226: <button class="report-tab-btn active" data-report-tab="by-students">學生積分榜</button>
+Line 227: <button class="report-tab-btn" data-report-tab="by-classes">班級數據摘要</button>
+Line 228: <button class="report-tab-btn" data-report-tab="by-years">年級數據摘要</button>
+Line 229: <button class="report-tab-btn" data-report-tab="transactions">全校歷史交易日誌</button>
+Line 232: <div class="table-filter-bar">
+Line 233: <div class="search-box-wrapper">
+Line 234: <i class="fas fa-search"></i>
+Line 235: <input type="text" id="report-search-input" class="input-style" placeholder="搜索姓名、卡片 ID 或操作原因...">
+Line 237: <div class="filter-selects">
+Line 238: <select id="report-class-filter" class="input-style" style="width: auto;">
+Line 241: <select id="report-year-filter" class="input-style" style="width: auto;">
+Line 247: <div id="reports-table-container">
+Line 256: <div class="simulator-panel" id="simulator-panel">
+Line 257: <div class="sim-header" id="sim-toggle-header">
+Line 258: <h4><i class="fas fa-id-card"></i> RFID 智能卡感應模擬器</h4>
+Line 259: <i class="fas fa-chevron-up sim-toggle-icon"></i>
+Line 261: <div class="sim-body">
+Line 262: <p class="sim-desc">
+Line 267: <div id="sim-student-list" style="display: flex; flex-direction: column; gap: 8px;">
+Line 271: <div class="sim-manual-input">
+Line 274: <input type="text" id="sim-manual-id-field" class="input-style" placeholder="輸入8位自定義卡號..." style="flex: 1; padding: 6px 10px; font-size: 13px;">
+Line 275: <button class="btn-style" id="sim-manual-input-btn" style="padding: 6px 12px; font-size: 12px;">刷入</button>
+Line 282: <div class="toast-container" id="toast-container"></div>
+Line 292: <div class="modal-overlay" id="add-gift-modal">
+Line 293: <div class="modal-content">
+Line 294: <button class="modal-close"><i class="fas fa-times"></i></button>
+Line 295: <div class="modal-header">
+Line 296: <h3 id="gift-modal-title">上架全新獎品</h3>
+Line 299: <form id="gift-form">
+Line 300: <input type="hidden" id="gift-form-id">
+Line 302: <div class="form-group">
+Line 304: <input type="text" id="gift-form-name" class="input-style" placeholder="例如：多功能硬殼筆袋" required>
+Line 307: <div class="form-group">
+Line 309: <textarea id="gift-form-desc" class="input-style" placeholder="例如：防震雙層設計，內置大容量網格分類層。" style="height: 60px; resize: none;"></textarea>
+Line 312: <div class="grid-2">
+Line 313: <div class="form-group">
+Line 315: <input type="number" id="gift-form-cost" class="input-style" placeholder="分值" min="1" required>
+Line 317: <div class="form-group">
+Line 319: <input type="number" id="gift-form-stock" class="input-style" placeholder="件數" min="0" required>
+Line 323: <div class="form-group" style="margin-bottom: 24px;">
+Line 325: <div class="image-upload-wrapper">
+Line 326: <input type="file" id="gift-form-file" accept="image/*">
+Line 327: <div id="preview-box-wrapper">
+Line 328: <i class="fas fa-cloud-upload-alt" style="font-size: 24px; color: var(--primary); margin-bottom: 6px;"></i>
+Line 331: <img id="form-img-preview" class="upload-preview" alt="禮品預覽圖">
+Line 336: <button type="button" class="btn-style secondary" id="gift-form-cancel">取消</button>
+Line 337: <button type="submit" class="btn-style">確認並保存上架</button>
+Line 344: <div class="modal-overlay" id="redeem-confirm-modal">
+Line 345: <div class="modal-content" style="max-width: 420px; text-align: center;">
+Line 346: <button class="modal-close"><i class="fas fa-times"></i></button>
+Line 347: <div class="modal-header" style="margin-bottom: 0;">
+Line 348: <i class="fas fa-gift" style="font-size: 42px; color: var(--warning); margin-bottom: 16px;"></i>
+Line 350: <p id="redeem-confirm-desc" style="color: var(--text-main); font-size: 14px; line-height: 1.6; margin-top: 10px; margin-bottom: 24px;">
+Line 355: <button type="button" class="btn-style secondary" id="modal-cancel-redeem">取消</button>
+Line 356: <button type="button" class="btn-style success" id="modal-confirm-redeem">確定兌換</button>
+Line 362: <div class="modal-overlay" id="firebase-config-modal">
+Line 363: <div class="modal-content">
+Line 364: <button class="modal-close"><i class="fas fa-times"></i></button>
+Line 365: <div class="modal-header">
+Line 369: <form id="fb-form">
+Line 370: <div class="form-group">
+Line 372: <input type="text" id="fb-api-key" class="input-style" placeholder="例如：AIzaSy..." required>
+Line 374: <div class="form-group">
+Line 376: <input type="text" id="fb-project-id" class="input-style" placeholder="例如：school-merits-xxxx" required>
+Line 378: <div class="form-group">
+Line 380: <input type="text" id="fb-app-id" class="input-style" placeholder="例如：1:xxxxxx:web:xxxxxx" required>
+Line 382: <div class="grid-3">
+Line 383: <div class="form-group">
+Line 385: <input type="text" id="fb-auth-domain" class="input-style" placeholder="可選填">
+Line 387: <div class="form-group">
+Line 389: <input type="text" id="fb-storage-bucket" class="input-style" placeholder="可選填">
+Line 391: <div class="form-group">
+Line 393: <input type="text" id="fb-messaging-sender" class="input-style" placeholder="可選填">
+Line 399: 您的 Google Firebase 項目必須啟動 <strong>Firestore Database</strong>。若對接的雲端數據庫沒有預置名冊，本應用會自動為您雲端 seeding 寫入基礎班級學生及默認禮品目錄，無需手動建表！
+Line 403: <button type="button" class="btn-style secondary" id="fb-disconnect-btn" style="background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.2); color: var(--danger);">
+Line 404: <i class="fas fa-unlink"></i> 斷開連接並還原本地
+Line 407: <button type="button" class="btn-style secondary" id="fb-form-cancel">取消</button>
+Line 408: <button type="submit" class="btn-style"><i class="fas fa-plug"></i> 確認保存並聯動同步</button>

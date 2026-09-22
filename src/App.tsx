@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, FormEvent, ChangeEvent } from 'react';
+import React, { useState, useEffect, useMemo, useRef, FormEvent, ChangeEvent } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { User, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signOut, signInAnonymously } from 'firebase/auth';
 import {
@@ -29,10 +29,16 @@ import {
   buildStudentAlertEmailHtml,
   saveDailyReportToFirestore,
   getDailyReportFromFirestore,
-  getGeminiConfig
+  getGeminiConfig,
+  syncAllStudentsFromFirestore,
+  fetchAllSchoolCompiledMoodReports,
+  acquireScheduledReportLock,
+  markScheduledReportCompleted,
+  releaseScheduledReportLock,
+  ScheduledReportSlot
 } from './firebase/services';
 import { ALL_CLASSES } from './constants/moodConstants';
-import { findStudentByClassAndNumber, findStudentByGoogleEmail } from './data/studentsRoster';
+import { findStudentByClassAndNumber, findStudentByGoogleEmail, registerDynamicStudent, getStudentsByClass } from './data/studentsRoster';
 import { OperationType } from './types';
 import {
   isP1_3,
@@ -45,8 +51,19 @@ import {
 } from './utils/dateHelpers';
 import { analyzeTextNlp, getWarningLevel, getWarningWeight } from './utils/sensitivityEngine';
 import { detectConsecutiveLowMood, checkSingleStudentAlert } from './utils/consecutiveDetection';
-import { generateDailyMorningReport, buildDailyMorningReportHtml } from './services/geminiSparkService';
+import { generateDailyMorningReport, buildDailyMorningReportHtml, getTodayLocalStr } from './services/geminiSparkService';
+import { dispatchSparkleAlertEmail } from './services/sparkleEmailService';
 import { sha256 } from './utils/passwordHashing';
+import { preloadAllAssetsWithProgress } from './utils/assetPreloader';
+import {
+  UnifiedAccount,
+  getStoredUnifiedAccount,
+  setStoredUnifiedAccount,
+  clearStoredUnifiedAccount,
+  buildStudentUnifiedAccount,
+  buildTeacherUnifiedAccount,
+  buildPrefectUnifiedAccount
+} from './utils/unifiedAccount';
 
 // Components
 import Header from './components/Layout/Header';
@@ -62,6 +79,7 @@ const StudentDashboard = React.lazy(() => import('./components/Dashboards/Studen
 const TeacherDashboard = React.lazy(() => import('./components/Dashboards/TeacherDashboard/Index').then(m => ({ default: m.TeacherDashboard })));
 const P13BatchGrader = React.lazy(() => import('./components/Dashboards/TeacherDashboard/P13BatchGrader').then(m => ({ default: m.P13BatchGrader })));
 const StudentBookClosingAnimation = React.lazy(() => import('./components/Portals/StudentBookClosingAnimation'));
+const PointsRewardSystemView = React.lazy(() => import('./components/PointsRewardSystem/PointsRewardSystemView').then(m => ({ default: m.PointsRewardSystemView })));
 
 // Lazy loaded overlay modals
 const ActionModal = React.lazy(() => import('./components/Common/Modals').then(m => ({ default: m.ActionModal })));
@@ -76,7 +94,7 @@ const processingAlertIds = new Set<string>();
 
 export default function App() {
   // --- LAYOUT VIEWS ---
-  const [viewState, setViewState] = useState<'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH'>('LANDING');
+  const [viewState, setViewState] = useState<'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH' | 'POINTS_REWARD_SYSTEM'>('LANDING');
 
   // --- INITIAL BOOT & ASSET PRELOADING STATES ---
   const [isInitialBootLoading, setIsInitialBootLoading] = useState(true);
@@ -140,6 +158,59 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [hasPermissionError, setHasPermissionError] = useState(false);
+
+  // --- UNIFIED ACCOUNT & SSO STATES ---
+  const [unifiedAccount, setUnifiedAccount] = useState<UnifiedAccount | null>(() => getStoredUnifiedAccount());
+  const [previousViewState, setPreviousViewState] = useState<'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH'>('LANDING');
+  const [pointsSystemTab, setPointsSystemTab] = useState<string>('portal');
+  const [pointsSystemContext, setPointsSystemContext] = useState<'church' | 'basketball' | 'student-card' | 'prefect' | 'default'>('default');
+
+  const openPointsSystem = (
+    fromView?: 'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH',
+    targetTab?: string,
+    context?: 'church' | 'basketball' | 'student-card' | 'prefect' | 'default'
+  ) => {
+    const origin = fromView || (viewState !== 'POINTS_REWARD_SYSTEM' ? (viewState as any) : 'LANDING');
+    setPreviousViewState(origin);
+    const resolvedTab = targetTab || 'portal';
+    const resolvedContext = context || (
+      resolvedTab === 'prefect-duty' ? 'prefect' :
+      resolvedTab === 'award-points' && fromView === 'STUDENT_LOGIN' ? 'student-card' :
+      resolvedTab === 'student-profile' || resolvedTab === 'student-shop' ? 'church' :
+      resolvedTab === 'summary-reports' ? 'basketball' :
+      'default'
+    );
+
+    setPointsSystemTab(resolvedTab);
+    setPointsSystemContext(resolvedContext);
+
+    if (resolvedTab === 'award-points' || origin === 'TEACHER_DASHBOARD' || origin === 'TEACHER_P1_3_BATCH') {
+      const teacherAcc = buildTeacherUnifiedAccount(auth.currentUser?.email || undefined, selectedClass);
+      setUnifiedAccount(teacherAcc);
+      setStoredUnifiedAccount(teacherAcc);
+    } else if (resolvedTab === 'prefect-duty') {
+      const currentAcc = unifiedAccount || getStoredUnifiedAccount();
+      if (currentAcc && currentAcc.role === 'student') {
+        const prefectAcc: UnifiedAccount = { ...currentAcc, initialTab: 'prefect-duty' };
+        setUnifiedAccount(prefectAcc);
+        setStoredUnifiedAccount(prefectAcc);
+      } else {
+        const dummyPrefect = buildPrefectUnifiedAccount();
+        setUnifiedAccount(dummyPrefect);
+        setStoredUnifiedAccount(dummyPrefect);
+      }
+    } else if (origin === 'STUDENT_DASHBOARD' || origin === 'STUDENT_LOGIN' || (selectedClass && (activeStudentNumber || studentNoInput))) {
+      const studentNum = activeStudentNumber || studentNoInput;
+      const rosterStudent = (selectedClass && studentNum ? findStudentByClassAndNumber(selectedClass, studentNum) : undefined) || (auth.currentUser?.email ? findStudentByGoogleEmail(auth.currentUser.email) : undefined);
+      if (rosterStudent) {
+        const acc = buildStudentUnifiedAccount(rosterStudent, auth.currentUser?.email || undefined);
+        setUnifiedAccount(acc);
+        setStoredUnifiedAccount(acc);
+      }
+    }
+
+    setViewState('POINTS_REWARD_SYSTEM');
+  };
 
   // --- STUDENT MODE STATES ---
   const [studentNoInput, setStudentNoInput] = useState<string>(() => localStorage.getItem('remember_me') === 'true' ? localStorage.getItem('saved_student_no') || '' : '');
@@ -722,19 +793,28 @@ export default function App() {
       }
     };
     fetchSettings();
+    syncAllStudentsFromFirestore(registerDynamicStudent);
   }, []);
 
-  // Automated Morning Report Auto-Dispatch Check (Gemini Spark)
+  const reportsRef = useRef<any[]>(reports);
+  reportsRef.current = reports;
+  const isScheduledDispatchingRef = useRef(false);
+
+  // Automated Report Auto-Dispatch Check (09:00 Morning & 13:00 Afternoon)
   useEffect(() => {
     let timer: any = null;
-    const checkMorningDispatch = async () => {
+    const checkScheduledDispatch = async () => {
+      if (isScheduledDispatchingRef.current) return;
+
       try {
         const config = await getGeminiConfig();
-        if (!config || !config.autoMorningSend) return;
+        const autoMorning = config ? config.autoMorningSend !== false : true;
+        const autoAfternoon = config ? config.autoAfternoonSend !== false : true;
+        if (!autoMorning && !autoAfternoon) return;
 
         const now = new Date();
         const dayOfWeek = now.getDay();
-        const onlySchoolDays = config.onlySchoolDays !== false;
+        const onlySchoolDays = config ? config.onlySchoolDays !== false : true;
 
         // Only send on school days (Monday=1 to Friday=5)
         if (onlySchoolDays && (dayOfWeek === 0 || dayOfWeek === 6)) {
@@ -744,31 +824,68 @@ export default function App() {
         const currentHours = String(now.getHours()).padStart(2, '0');
         const currentMinutes = String(now.getMinutes()).padStart(2, '0');
         const currentTime = `${currentHours}:${currentMinutes}`;
-        const targetTime = config.morningSendTime || '08:30';
-        const todayDateStr = formatDateObj(now);
+        const morningTarget = (config?.morningSendTime && config.morningSendTime !== '08:30') ? config.morningSendTime : '09:00';
+        const afternoonTarget = config?.afternoonSendTime || '13:00';
+        const todayDateStr = getTodayLocalStr(now);
 
-        if (currentTime >= targetTime) {
-          const existingReport = await getDailyReportFromFirestore(todayDateStr);
-          if (existingReport && existingReport.status === 'sent') {
-            return;
-          }
+        // Determine which slot is eligible right now:
+        // Slot 1: '09:00' morning report - active between 09:00 and 12:59
+        // Slot 2: '13:00' afternoon report - active at or after 13:00
+        let slotToProcess: ScheduledReportSlot | null = null;
+        if (autoMorning && currentTime >= morningTarget && currentTime < afternoonTarget) {
+          slotToProcess = '09:00';
+        } else if (autoAfternoon && currentTime >= afternoonTarget) {
+          slotToProcess = '13:00';
+        }
 
+        if (!slotToProcess) return;
+
+        // Check 1: Has this slot already been marked 'sent' in daily_morning_reports?
+        const existingDailyDoc = await getDailyReportFromFirestore(todayDateStr, slotToProcess);
+        if (existingDailyDoc && existingDailyDoc.status === 'sent') {
+          return;
+        }
+
+        // Check 2: Try atomic distributed lock in Firestore
+        // Strictly prevents multiple teacher browser clients from sending duplicate reports
+        const lockRes = await acquireScheduledReportLock(todayDateStr, slotToProcess);
+        if (!lockRes.acquired) {
+          // Already sent today or another client is currently compiling and sending
+          return;
+        }
+
+        isScheduledDispatchingRef.current = true;
+        try {
+          console.log(`[Scheduled Report] Acquired distributed lock for ${todayDateStr} slot ${slotToProcess}. Compiling all school data...`);
+
+          // 1. Compile 100% of school data directly from Firestore across all 23 classes
+          const allSchoolData = await fetchAllSchoolCompiledMoodReports();
+          console.log(`[Scheduled Report] Compiled ${allSchoolData.length} records across school.`);
+
+          // 2. Token refresh if Gmail OAuth configured
           let token = cachedAccessToken;
           if (!token && gmailCredentials?.client_id && gmailCredentials?.client_secret && gmailCredentials?.refresh_token) {
-            const refreshRes = await refreshGmailAccessToken(
-              gmailCredentials.client_id,
-              gmailCredentials.client_secret,
-              gmailCredentials.refresh_token
-            );
-            token = refreshRes.accessToken;
-            cachedAccessToken = refreshRes.accessToken;
+            try {
+              const refreshRes = await refreshGmailAccessToken(
+                gmailCredentials.client_id,
+                gmailCredentials.client_secret,
+                gmailCredentials.refresh_token
+              );
+              token = refreshRes.accessToken;
+              cachedAccessToken = refreshRes.accessToken;
+            } catch (authErr) {
+              console.warn("[Scheduled Report] Gmail token refresh fallback to Sparkle:", authErr);
+            }
           }
 
-          console.log("Auto Morning Dispatch: Generating Sparkle Daily Morning Report for", todayDateStr);
-          const report = await generateDailyMorningReport(reports, todayDateStr);
+          // 3. Generate Report via Gemini Spark with slot context
+          const report = await generateDailyMorningReport(allSchoolData, todayDateStr, slotToProcess);
           const html = buildDailyMorningReportHtml(report);
-          const subject = `[晨間情報] 天主教善導小學 — 全校心靈健康與 4Rs 每日晨報 (${todayDateStr})`;
-          const recipients = Array.isArray(config.recipients) && config.recipients.length > 0 
+          const subject = slotToProcess === '13:00'
+            ? `[午後追蹤] 天主教善導小學 — 全校心靈健康與 4Rs 每日午後追蹤報告 (13:00 全校數據匯總) (${todayDateStr})`
+            : `[晨間情報] 天主教善導小學 — 全校心靈健康與 4Rs 每日晨報 (09:00 全校數據匯總) (${todayDateStr})`;
+
+          const recipients = Array.isArray(config?.recipients) && config.recipients.length > 0 
             ? config.recipients.join(', ')
             : alertEmails;
 
@@ -778,29 +895,44 @@ export default function App() {
               subject,
               htmlBody: html,
               alertType: 'MORNING_REPORT',
-              metadata: { reportId: report.reportId },
+              metadata: { reportId: report.reportId, slot: slotToProcess },
               gmailToken: token
             });
+
+            const recipientList = recipients.split(',').map((s: string) => s.trim());
             report.status = 'sent';
             report.sentAt = new Date().toISOString();
-            report.sentTo = recipients.split(',').map((s: string) => s.trim());
-            await saveDailyReportToFirestore(report);
-            console.log("Auto Morning Dispatch: Successfully sent daily report via Sparkle to", recipients);
+            report.sentTo = recipientList;
+
+            // Save report to Firestore under slot
+            await saveDailyReportToFirestore(report, slotToProcess);
+            // Mark lock as completed in Firestore
+            await markScheduledReportCompleted(todayDateStr, slotToProcess, report.reportId, recipientList);
+
+            console.log(`[Scheduled Report] Successfully dispatched ${slotToProcess} report to:`, recipients);
+          } else {
+            console.warn("[Scheduled Report] No recipients configured, releasing lock.");
+            await releaseScheduledReportLock(todayDateStr, slotToProcess, "No recipients configured");
           }
+        } catch (err: any) {
+          console.error(`[Scheduled Report] Error during ${slotToProcess} dispatch:`, err);
+          await releaseScheduledReportLock(todayDateStr, slotToProcess, err.message || String(err));
+        } finally {
+          isScheduledDispatchingRef.current = false;
         }
       } catch (err) {
-        console.warn("Auto Morning Dispatch check encountered an issue:", err);
+        console.warn("Scheduled Dispatch check encountered an issue:", err);
       }
     };
 
-    const initialDelay = setTimeout(checkMorningDispatch, 5000);
-    timer = setInterval(checkMorningDispatch, 60000);
+    const initialDelay = setTimeout(checkScheduledDispatch, 3000);
+    timer = setInterval(checkScheduledDispatch, 60000);
 
     return () => {
       clearTimeout(initialDelay);
       clearInterval(timer);
     };
-  }, [reports, gmailCredentials, alertEmails]);
+  }, [gmailCredentials, alertEmails]);
 
   const handleSaveAlertSettings = async () => {
     setLoading(true);
@@ -1033,6 +1165,8 @@ export default function App() {
     cachedUser = null;
     setCurrentUser(null);
     setTokenExpiryTime(null);
+    setUnifiedAccount(null);
+    clearStoredUnifiedAccount();
   };
 
   const handleTeacherLoginSubmit = async (e: FormEvent) => {
@@ -1105,6 +1239,13 @@ export default function App() {
       } else {
         localStorage.removeItem('teacher_token_session');
       }
+
+      // Sync unified teacher account on login
+      try {
+        const teacherAcc = buildTeacherUnifiedAccount(auth.currentUser?.email || undefined, selectedClass);
+        setUnifiedAccount(teacherAcc);
+        setStoredUnifiedAccount(teacherAcc);
+      } catch (e) {}
     } catch (err: any) {
       console.error("Teacher Login Error:", err);
       try {
@@ -1150,7 +1291,7 @@ export default function App() {
 
         if (rememberMe) {
           localStorage.setItem('student_token_session', JSON.stringify({ 
-            cls: selectedClass, 
+            cls: effectiveClass, 
             view: 'TEACHER_P1_3_BATCH', 
             studentNo: '',
             email: auth.currentUser?.email || ''
@@ -1171,7 +1312,7 @@ export default function App() {
 
         if (rememberMe) {
           localStorage.setItem('student_token_session', JSON.stringify({ 
-            cls: selectedClass, 
+            cls: effectiveClass, 
             view: 'STUDENT_DASHBOARD', 
             studentNo: sNo,
             email: auth.currentUser?.email || ''
@@ -1179,15 +1320,25 @@ export default function App() {
         } else {
           localStorage.removeItem('student_token_session');
         }
+
+        // Sync unified student account on login
+        try {
+          const sRec = findStudentByClassAndNumber(effectiveClass, sNo) || (auth.currentUser?.email ? findStudentByGoogleEmail(auth.currentUser.email) : undefined);
+          if (sRec) {
+            const acc = buildStudentUnifiedAccount(sRec, auth.currentUser?.email || undefined);
+            setUnifiedAccount(acc);
+            setStoredUnifiedAccount(acc);
+          }
+        } catch (e) {}
       }
 
       // Record audit history
       try {
-        const isJunior = selectedClass.startsWith('1') || selectedClass.startsWith('2') || selectedClass.startsWith('3');
-        const rosterStudent = findStudentByClassAndNumber(selectedClass, sNo) || (auth.currentUser?.email ? findStudentByGoogleEmail(auth.currentUser.email) : undefined);
+        const isJunior = effectiveClass.startsWith('1') || effectiveClass.startsWith('2') || effectiveClass.startsWith('3');
+        const rosterStudent = findStudentByClassAndNumber(effectiveClass, sNo) || (auth.currentUser?.email ? findStudentByGoogleEmail(auth.currentUser.email) : undefined);
         const logDisplayName = rosterStudent ? `${rosterStudent.chineseName} (${rosterStudent.englishName})` : (auth.currentUser?.displayName || '');
         await addDoc(collection(db, "login_history"), {
-          class: selectedClass,
+          class: effectiveClass,
           studentNumber: sNo || 'BATCH',
           studentId: rosterStudent?.studentId || '',
           email: auth.currentUser?.email || rosterStudent?.email || (isJunior ? 'teacher_p1_3_batch' : 'google_authenticated_student'),
@@ -1317,19 +1468,30 @@ export default function App() {
 
       const nlpResult = analyzeTextNlp(studentComment);
       const warningLvl = nlpResult.level;
+      const isMentalHealthOrFamilyCrisis = warningLvl === 'yellow' && (nlpResult.category === 'mental_health' || nlpResult.category === 'family_crisis' || nlpResult.category === 'bullying');
       const isLowScore = studentMood <= 3;
 
-      if (warningLvl === 'red' || isLowScore) {
+      if (warningLvl === 'red' || isMentalHealthOrFamilyCrisis || isLowScore) {
         let shouldAlert = false;
         let alertReason = "";
-        let alertType: 'CRITICAL_NLP' | 'CONSECUTIVE_LOW' | 'EMOTIONAL_DROP' = 'CRITICAL_NLP';
+        let alertType: 'CRITICAL_NLP' | 'CONSECUTIVE_LOW' | 'EMOTIONAL_DROP' | 'MENTAL_HEALTH_CONCERN' = 'CRITICAL_NLP';
 
         if (warningLvl === 'red') {
           shouldAlert = true;
           alertType = 'CRITICAL_NLP';
           alertReason = `🚨 學生提交了高危敏感言論 (${nlpResult.matchedRuleSummary})`;
+        } else if (isMentalHealthOrFamilyCrisis) {
+          shouldAlert = true;
+          alertType = 'MENTAL_HEALTH_CONCERN';
+          if (nlpResult.category === 'family_crisis') {
+            alertReason = `🏥 親友健康重大變故關懷 (${nlpResult.matchedRuleSummary})`;
+          } else if (nlpResult.category === 'mental_health') {
+            alertReason = `💛 學生身心健康與壓力關懷 (${nlpResult.matchedRuleSummary})`;
+          } else {
+            alertReason = `⚠️ 疑似霸凌或被孤立關懷 (${nlpResult.matchedRuleSummary})`;
+          }
         } else {
-          // Check consecutive streak or sudden severe emotional drop
+          // Check consecutive streak (< 3 for consecutive school days)
           const checkRes = checkSingleStudentAlert(
             reports,
             selectedClass,
@@ -1338,9 +1500,9 @@ export default function App() {
             studentComment,
             todayStr
           );
-          if (checkRes.shouldAlert && checkRes.alert) {
+          if (checkRes.shouldAlert && checkRes.alert && checkRes.alert.type === 'consecutive_low') {
             shouldAlert = true;
-            alertType = checkRes.alert.type === 'severe_drop' ? 'EMOTIONAL_DROP' : 'CONSECUTIVE_LOW';
+            alertType = 'CONSECUTIVE_LOW';
             alertReason = checkRes.alert.description;
           }
         }
@@ -1483,13 +1645,25 @@ export default function App() {
         const nlpResult = analyzeTextNlp(commentStr);
 
         let shouldBatchAlert = false;
-        let batchAlertType: 'CRITICAL_NLP' | 'CONSECUTIVE_LOW' | 'EMOTIONAL_DROP' = 'CRITICAL_NLP';
+        let batchAlertType: 'CRITICAL_NLP' | 'CONSECUTIVE_LOW' | 'EMOTIONAL_DROP' | 'MENTAL_HEALTH_CONCERN' = 'CRITICAL_NLP';
         let batchReason = "";
+
+        const isBatchMentalHealthOrCrisis = nlpResult.level === 'yellow' && (nlpResult.category === 'mental_health' || nlpResult.category === 'family_crisis' || nlpResult.category === 'bullying');
 
         if (nlpResult.level === 'red') {
           shouldBatchAlert = true;
           batchAlertType = 'CRITICAL_NLP';
           batchReason = `🚨 學生提交了高危敏感言論 (${nlpResult.matchedRuleSummary})`;
+        } else if (isBatchMentalHealthOrCrisis) {
+          shouldBatchAlert = true;
+          batchAlertType = 'MENTAL_HEALTH_CONCERN';
+          if (nlpResult.category === 'family_crisis') {
+            batchReason = `🏥 親友健康重大變故關懷 (${nlpResult.matchedRuleSummary})`;
+          } else if (nlpResult.category === 'mental_health') {
+            batchReason = `💛 學生身心健康與壓力關懷 (${nlpResult.matchedRuleSummary})`;
+          } else {
+            batchReason = `⚠️ 疑似霸凌或被孤立關懷 (${nlpResult.matchedRuleSummary})`;
+          }
         } else if (!isNaN(scoreNum) && scoreNum <= 3) {
           const checkRes = checkSingleStudentAlert(
             reports,
@@ -1499,9 +1673,9 @@ export default function App() {
             commentStr,
             todayStr
           );
-          if (checkRes.shouldAlert && checkRes.alert) {
+          if (checkRes.shouldAlert && checkRes.alert && checkRes.alert.type === 'consecutive_low') {
             shouldBatchAlert = true;
-            batchAlertType = checkRes.alert.type === 'severe_drop' ? 'EMOTIONAL_DROP' : 'CONSECUTIVE_LOW';
+            batchAlertType = 'CONSECUTIVE_LOW';
             batchReason = checkRes.alert.description;
           }
         }
@@ -1790,6 +1964,8 @@ export default function App() {
     setIsStudentClosingBook(false);
     localStorage.removeItem('teacher_token_session');
     localStorage.removeItem('student_token_session');
+    setUnifiedAccount(null);
+    clearStoredUnifiedAccount();
     setSelectedClass('');
     setLoginPassword('');
     setActiveStudentNumber('');
@@ -1889,13 +2065,43 @@ export default function App() {
     if (selectedClass === 'GCCPS') return [];
     const todayStr = formatDateObj(new Date());
     const todayReportsForClass = reports.filter(r => getDisplayDate(r) === todayStr && (r.class || r.班別) === selectedClass);
-    const enteredStudentNumbers = new Set(todayReportsForClass.map(r => parseInt(r.studentNumber || r.學號 || "0")));
-    return Array.from({ length: 30 }, (_, i) => i + 1).filter(num => !enteredStudentNumbers.has(num));
+    const classStudents = getStudentsByClass(selectedClass);
+
+    const enteredStudentNumbers = new Set<number>();
+    todayReportsForClass.forEach((r: any) => {
+      const rawNum = r.studentNumber || r.學號;
+      const parsed = parseInt(String(rawNum || "0"), 10);
+      if (!isNaN(parsed) && parsed > 0 && parsed < 100) {
+        enteredStudentNumbers.add(parsed);
+      } else {
+        const rawStr = String(rawNum || r.studentId || r.email || '').trim();
+        if (rawStr) {
+          const match = classStudents.find(
+            s => s.studentId.toLowerCase() === rawStr.toLowerCase() || 
+                 s.email.toLowerCase() === rawStr.toLowerCase() ||
+                 s.chineseName === rawStr
+          );
+          if (match) enteredStudentNumbers.add(match.number);
+        }
+      }
+    });
+
+    if (classStudents.length > 0) {
+      return classStudents
+        .map(s => s.number)
+        .filter(num => !enteredStudentNumbers.has(num))
+        .sort((a, b) => a - b);
+    }
+    return [];
   }, [reports, selectedClass]);
 
   // --- THREAT COUNT ---
   const threatCount = useMemo(() => {
-    return reports.filter((r: any) => r.status !== 'Resolved' && getWarningLevel(r.comment || r.有事情想向老師分享 || "") === 'red').length;
+    return reports.filter((r: any) => {
+      if (r.status === 'Resolved') return false;
+      const wL = getWarningLevel(r.comment || r.有事情想向老師分享 || "");
+      return wL === 'red' || wL === 'yellow';
+    }).length;
   }, [reports]);
 
   // --- QUERY FILTERING ---
@@ -1906,7 +2112,10 @@ export default function App() {
       if (activeTab === 'ALL_COMMENTS') {
         list = list.filter((r: any) => (r.comment || r.有事情想向老師分享 || "").trim() !== "");
       } else {
-        list = list.filter((r: any) => getWarningLevel(r.comment || r.有事情想向老師分享 || "") === 'red');
+        list = list.filter((r: any) => {
+          const wL = getWarningLevel(r.comment || r.有事情想向老師分享 || "");
+          return wL === 'red' || wL === 'yellow';
+        });
       }
     }
 
@@ -1925,8 +2134,8 @@ export default function App() {
       if (a.status === "Resolved" && b.status !== "Resolved") return 1;
       if (a.status !== "Resolved" && b.status === "Resolved") return -1;
 
-      const wA = getWarningWeight(getWarningLevel(a.comment || a.有事情想向老師分享 || ""));
-      const wB = getWarningWeight(getWarningLevel(b.comment || b.有事情想向老師分享 || ""));
+      const wA = getWarningWeight(a.comment || a.有事情想向老師分享 || "");
+      const wB = getWarningWeight(b.comment || b.有事情想向老師分享 || "");
       if (wA !== wB) return wB - wA;
 
       const classA = a.class || a.班別 || '';
@@ -1987,14 +2196,14 @@ export default function App() {
       lowScoreThreshold: 3,
       criticalScoreThreshold: 2,
       minStreakDays: 3,
-      detectSevereDrop: true,
+      detectSevereDrop: false,
       onlySchoolDays: true
     });
   }, [reports]);
 
   // GCCPS Safety Center Today's tracking
   const { todayStr, todayReportsByClassSummary, uncompletedList } = useMemo(() => {
-    const rClasses = ALL_CLASSES.filter(c => c !== 'GCCPS');
+    const rClasses = ALL_CLASSES.filter(c => c !== 'GCCPS' && c !== 'TEST');
     const tStr = formatDateObj(new Date());
     const todayReports = reports.filter(r => getDisplayDate(r) === tStr);
 
@@ -2019,8 +2228,35 @@ export default function App() {
       }).filter((v): v is number => v !== null && !isNaN(v));
       const count = clsReports.length;
 
-      const enteredStudentNumbers = new Set(clsReports.map((r: any) => parseInt(r.studentNumber || r.學號 || "0")));
-      const missingStudents = Array.from({ length: 30 }, (_, i) => i + 1).filter(num => !enteredStudentNumbers.has(num));
+      const classStudents = getStudentsByClass(cls);
+      const total = classStudents.length;
+
+      const enteredStudentNumbers = new Set<number>();
+      clsReports.forEach((r: any) => {
+        const rawNum = r.studentNumber || r.學號;
+        const parsed = parseInt(String(rawNum || "0"), 10);
+        if (!isNaN(parsed) && parsed > 0 && parsed < 100) {
+          enteredStudentNumbers.add(parsed);
+        } else {
+          const rawStr = String(rawNum || r.studentId || r.email || '').trim();
+          if (rawStr) {
+            const match = classStudents.find(
+              s => s.studentId.toLowerCase() === rawStr.toLowerCase() || 
+                   s.email.toLowerCase() === rawStr.toLowerCase() ||
+                   s.chineseName === rawStr
+            );
+            if (match) enteredStudentNumbers.add(match.number);
+          }
+        }
+      });
+
+      // Do NOT include class numbers that have no student records in this class
+      const missingStudents = classStudents.length > 0
+        ? classStudents
+            .map(s => s.number)
+            .filter(num => !enteredStudentNumbers.has(num))
+            .sort((a, b) => a - b)
+        : [];
 
       let avg = 0;
       if (validScores.length > 0) {
@@ -2030,6 +2266,7 @@ export default function App() {
       return {
         cls,
         count,
+        total,
         avg: validScores.length > 0 ? avg : null,
         missing: missingStudents
       };
@@ -2058,8 +2295,8 @@ export default function App() {
       {/* GLOBAL MASCOT WATERMARK BACKGROUND */}
       <MascotWatermarkBackground />
 
-      {/* GLOBAL NAVBAR HEADER (Hidden on cartoon Landing & Student Login pages) */}
-      {viewState !== 'LANDING' && viewState !== 'STUDENT_LOGIN' && (
+      {/* GLOBAL NAVBAR HEADER (Hidden on cartoon Landing, Student Login & Points Reward System pages) */}
+      {viewState !== 'LANDING' && viewState !== 'STUDENT_LOGIN' && viewState !== 'POINTS_REWARD_SYSTEM' && (
         <Header
           viewState={viewState}
           selectedClass={selectedClass}
@@ -2077,6 +2314,43 @@ export default function App() {
               <Landing
                 setViewState={setViewState}
                 setPrivacyModalVisible={setPrivacyModalVisible}
+                onOpenTeacherCreditSystem={() => openPointsSystem('LANDING', 'award-points', 'student-card')}
+                onOpenPrefectCheckin={() => openPointsSystem('LANDING', 'prefect-duty', 'prefect')}
+                onOpenGuidanceDiscipline={() => openPointsSystem('LANDING', 'guidance-discipline', 'student-card')}
+                onOpenKioskSystem={() => openPointsSystem('LANDING', 'kiosk', 'student-card')}
+              />
+            )}
+
+            {viewState === 'POINTS_REWARD_SYSTEM' && (
+              <PointsRewardSystemView
+                onBack={() => setViewState(previousViewState || 'STUDENT_LOGIN')}
+                currentAccount={unifiedAccount}
+                initialTab={pointsSystemTab}
+                sourceContext={pointsSystemContext}
+                onAccountChange={(newAcc) => {
+                  setUnifiedAccount(prev => {
+                    if (!prev && !newAcc) return prev;
+                    if (prev && newAcc && prev.role === newAcc.role && prev.studentId === newAcc.studentId && prev.email === newAcc.email) return prev;
+                    return newAcc;
+                  });
+                  if (newAcc && newAcc.role === 'student' && newAcc.class) {
+                    setSelectedClass(prev => (prev === newAcc.class ? prev : newAcc.class!));
+                    if (newAcc.number) {
+                      const numStr = String(newAcc.number);
+                      setActiveStudentNumber(prev => (prev === numStr ? prev : numStr));
+                      setStudentNoInput(prev => (prev === numStr ? prev : numStr));
+                    }
+                  }
+                }}
+                returnViewLabel={
+                  previousViewState === 'STUDENT_LOGIN'
+                    ? '校園探索地圖'
+                    : previousViewState === 'STUDENT_DASHBOARD'
+                    ? '學生心情花園'
+                    : previousViewState === 'TEACHER_DASHBOARD'
+                    ? '教師管理後台'
+                    : '校園心情首頁'
+                }
               />
             )}
 
@@ -2094,6 +2368,19 @@ export default function App() {
                 loading={loading}
                 handleStudentLoginSubmit={handleStudentLoginSubmit}
                 setViewState={setViewState}
+                onOpenChurch={(tab) => openPointsSystem('STUDENT_LOGIN', tab || 'student-profile', 'church')}
+                onOpenBasketballCourt={() => openPointsSystem('STUDENT_LOGIN', 'summary-reports', 'basketball')}
+                onOpenSchoolBuilding={() => {
+                  if (unifiedAccount || (selectedClass && (studentNoInput || activeStudentNumber))) {
+                    if (studentNoInput) setActiveStudentNumber(studentNoInput);
+                    setViewState('STUDENT_DASHBOARD');
+                  }
+                }}
+                onOpenTeacherCreditSystem={() => openPointsSystem('STUDENT_LOGIN', 'award-points', 'student-card')}
+                onOpenPrefectCheckin={() => openPointsSystem('STUDENT_LOGIN', 'prefect-duty', 'student-card')}
+                onOpenGuidanceDiscipline={() => openPointsSystem('STUDENT_LOGIN', 'guidance-discipline', 'student-card')}
+                onOpenKioskSystem={() => openPointsSystem('STUDENT_LOGIN', 'kiosk', 'student-card')}
+                onAccountChange={setUnifiedAccount}
               />
             )}
 
@@ -2113,6 +2400,8 @@ export default function App() {
 
             {viewState === 'STUDENT_DASHBOARD' && (
               <StudentDashboard
+                onOpenPointsSystem={() => openPointsSystem('STUDENT_DASHBOARD', 'student-profile', 'church')}
+                onReturnToMap={() => setViewState('STUDENT_LOGIN')}
                 selectedClass={selectedClass}
                 activeStudentNumber={activeStudentNumber}
                 studentSuccessMessage={studentSuccessMessage}
@@ -2148,6 +2437,7 @@ export default function App() {
 
             {viewState === 'TEACHER_DASHBOARD' && (
               <TeacherDashboard
+                onOpenPointsSystem={() => openPointsSystem('TEACHER_DASHBOARD')}
                 selectedClass={selectedClass}
                 reports={reports}
                 analyticsData={analyticsData}

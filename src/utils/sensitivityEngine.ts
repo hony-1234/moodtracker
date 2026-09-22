@@ -42,6 +42,75 @@ export const redRules = [
   /(🔪|🔫|💣|🩸|☠️|💀)/
 ];
 
+// Family & Health Crisis / Hospitalization / Illness / Bereavement
+export const familyCrisisRules = [
+  // Relatives in hospital / medical emergency (English)
+  /\b((my\s+)?(grandpa|granddad|grandfather|grandma|granny|grandmother|dad|father|mom|mother|brother|sister|sibling|uncle|aunt|cousin|parent|parents|family member|relative).*(hospital|hospitalized|surgery|icu|emergency room|passed away|died|critical condition|seriously ill))\b/i,
+  /\b(in\s+(the\s+)?hospital|hospitalized|rushed\s+to\s+hospital|admitted\s+to\s+hospital|in\s+ICU|emergency\s+room|undergoing\s+surgery)\b/i,
+  
+  // Relatives + hospitalization / emergency / surgery (Chinese)
+  /(爺爺|爷爷|公公|婆婆|嫲嫲|外公|外婆|阿爺|阿爷|阿公|阿婆|阿嫲|爸爸|媽媽|妈妈|父親|母亲|母親|阿爸|阿媽|阿妈|阿哥|哥哥|細佬|弟弟|家姐|姐姐|細妹|妹妹|叔叔|伯父|舅父|阿姨|姑姐|屋企人|家人|親人).*(醫院|医院|急症|留醫|住院|入院|白車|救護車|icu|手術|搶救|急救|病重|病危|重病|昏迷|過身|過世|去世|離世|走咗|走左)/i,
+  /(入院|住院|入咗醫院|入左醫院|住緊院|在醫院|在医院|喺醫院|喺医院|留醫|入急症室|入咗急症|送咗去醫院|送入醫院|叫白車|救護車送院|入ICU|進ICU|進了ICU|做手術|做緊手術|要做手術|動手術|搶救|急救)/,
+  
+  // Severe / Terminal Illness
+  /(生癌|患癌|癌症|中風|心臟病發|心臟病|腦出血|病危|情況危殆|情況好危險|昏迷不醒|嚴重疾病|生好重病|病得好嚴重|病得好重)/,
+  /\b(cancer|leukemia|stroke|heart attack|in a coma|organ failure|terminal illness)\b/i,
+
+  // Bereavement / Funeral / Death of Loved One
+  /(過身|過世|去世|離世|喪禮|出殯|做白事|告別式|設靈|過咗身|過左身|走咗|走左).*(親人|屋企人|爺爺|公公|婆婆|嫲嫲|爸爸|媽媽|父親|母親|阿哥|家姐|細佬|細妹|親友|寵物|狗狗|貓貓)?/,
+  /(爺爺|爷爷|公公|婆婆|嫲嫲|外公|外婆|阿爺|阿爷|阿公|阿婆|阿嫲|爸爸|媽媽|妈妈|父親|母亲|母親|親人|屋企人|寵物|狗|貓).*(過身|過世|去世|離世|走咗|走左|唔喺度|不在了|死咗|死了)/,
+  /(喪親|痛失親人|痛失家人)/,
+  /\b(passed away|loss of my|funeral|mourning)\b/i,
+
+  // Domestic Crisis / Severe Family Distress
+  /\b(parents\s+(are\s+)?(divorcing|fighting|arguing|getting\s+divorced|split\s+up|splitting\s+up)|family\s+fighting|family\s+crisis)\b/i,
+  /(父母|爸爸媽媽|爸媽|屋企人|家人).*(離婚|分居|吵架|大吵|嘈交|鬧交|家暴|出事|變故)/
+];
+
+// Stress Negation Pattern (e.g. 冇壓力, 壓力不大, no stress)
+export const stressNegationPattern = /(冇|无|無|没有|沒有|唔覺|不覺得|唔算|不算是|不算|免受).*(壓力|压力|stress)|(壓力|压力|stress).*(不大|唔大|不高|唔高|唔算大|唔算好大|不嚴重|唔嚴重|唔多|不多|減退|減輕|減壓|缓解|舒緩|放鬆|完全無|完全冇)|\b(no|not|without|never|zero)\s+(much\s+)?(stress|pressure|stressed)\b/i;
+
+// Mental Health Concerns / High Distress / Emotional Breakdown
+export const mentalHealthRules = [
+  // 1. Stress + degree / extent (Cantonese & Chinese, e.g. 壓力有d大, 壓力有啲大, 壓力有少少大, 壓力幾大, 壓力好大)
+  /(壓力|压力|stress).*(有[d啲點点些少小]|幾|好|很|太|超|極|极|非常|真係|好似|幾大|唔細|不小|好重|好高|沉重|好大|很大|太大|過大|过大|巨大|好多|好深|山大|爆煲|加劇|倍增).*(大|多|高|沉重|重)?/,
+  
+  // 2. Degree + Stress (e.g. 有d壓力, 有啲壓力, 有點壓力, 有少少壓力, 好大壓力, 好有壓力, 幾有壓力)
+  /(好|很|太|超|極|极|非常|真係|好有|很有|有些|有點|有点|有[d啲]|有少少|有小小|有少許|幾有|几有|大把|充滿|充满|滿滿|深深|承受|面對|面对|頂住|頂唔順|受唔住|壓到|壓得).*(壓力|压力|stress)/,
+
+  // 3. Student Stressors with stress indicators (e.g. 考試壓力大, 升中壓力, 學業壓力, 讀書壓力有d大)
+  /(考試|考试|測驗|测验|升中|學業|学业|讀書|读书|家庭|生活).*(壓力|压力).*(大|重|多|深|高|沉重|有[d啲點点些少小]|好|很|太)?/,
+  
+  // 4. Standalone stress compounds
+  /(學業壓力|学业压力|升中壓力|升中压力|考試壓力大|考試壓力好大|讀書壓力|读书压力|生活壓力|生活压力|壓力山大|壓力爆煲)/,
+
+  // 5. English stress expressions (e.g. a bit stressed, feeling stressed, under pressure, so much stress)
+  /\b((a\s+bit|kind\s+of|kinda|feeling|feels|quite|pretty|under|so|too|very|extremely|super|terribly|unbearably|experiencing|suffering\s+from)\s+(a\s+lot\s+of\s+|much\s+)?(stressed|stress|pressure)|stressful|stressed\s+out|stress\s+(is\s+)?(getting|high|big|heavy|overwhelming|killing\s+me)|can't\s+cope|cannot\s+cope|can't\s+handle\s+this|cannot\s+handle\s+this|giving\s+up|want\s+to\s+give\s+up)\b/i,
+  
+  // 6. High Stress / Pressure (Chinese existing)
+  /(好大壓力|好大压力|壓力好大|压力好大|壓力太大|压力太大|好大stress|好stress|stress好大|好壓抑|好压抑|極度壓力|极度压力|超大壓力|超大压力|超有壓力|巨大壓力|巨大压力|不堪重負|不堪重负|壓力重重|压力重重|喘唔過氣|喘不過氣|透唔到氣|透不过气|壓到透唔到氣|壓得喘不過氣)/,
+  
+  // 7. Breakdown / Cannot endure (Cantonese & Chinese)
+  /(爆煲|就黎爆煲|就快爆煲|快要爆煲|就嚟爆煲|崩潰|崩溃|快崩潰|快崩溃|快要崩潰|就快崩潰|崩潰了|崩溃了|情緒崩潰|情绪崩溃|頂唔順|頂唔住|頂唔緊|頂不住|撑唔住|撐唔住|撐唔到|撑唔到|撐唔落去|撑不下去|撐不住|撑不住|受唔住|受不了|受不了了|承受唔到|承受不住|快瘋了|快癲|就快癲|就黎癲|好辛苦|真係好辛苦|太辛苦了)/,
+  /\b(mental breakdown|breakdown|breaking down|having a breakdown|can't take it anymore|cannot take it anymore|can't take this anymore)\b/i,
+
+  // Anxiety / Panic / Fear
+  /\b(panic attack|anxiety attack|severe anxiety|overwhelmed|so overwhelmed|feeling overwhelmed)\b/i,
+  /(焦慮|焦虑|好焦慮|好焦虑|焦慮症|焦虑症|恐慌|好恐慌|恐慌發作|恐慌症|心慌|心神不寧|極度不安|極度恐懼|極度害怕|好驚好驚|好怕好怕|好無助|好无助|很無助|很绝望|好絕望|好绝望|迷惘|好迷惘|想放棄|想放棄了)/,
+
+  // Severe Sadness / Crying
+  /\b(burst into tears|keep crying|crying every day|crying all day|cried all night|crying alone|feel like crying|can't stop crying|cannot stop crying|heartbroken|crying my eyes out)\b/i,
+  /(喊咗成晚|喊左成晚|喊成晚|喊咗好耐|喊左好耐|成日喊|好想喊|喊唔停|喊到崩潰|忍不住哭|忍唔住喊|自己偷偷喊|偷偷哭|躲起來哭|天天哭|天天喊|哭了一整晚|哭了一夜|哭不停|好想哭|痛哭|哭泣|心好痛|心好痛好難受|極度傷心|好傷心|好难过|好難過)/,
+
+  // Severe Insomnia from Distress
+  /\b(insomnia|can't sleep|cannot sleep|sleepless night|haven't slept in days|barely slept)\b/i,
+  /(失眠|瞓唔著|訓唔到|訓唔著|訓唔到覺|瞓唔到覺|睡不著|睡不着|徹夜難眠|好耐冇瞓)/,
+
+  // Depression / Hopelessness
+  /\b(feeling depressed|severe depression|feel so empty|feel numb|nothing feels good|hopeless and sad|so lonely and sad|nobody cares about me|no one cares about me)\b/i,
+  /(好抑鬱|好抑郁|抑鬱症|抑郁症|嚴重抑鬱|心情好沉重|內心好空虛|好空虛|心力交瘁|無人關心我|沒人關心我|無人理我|沒人理我|得番自己一個|好孤單|好孤獨|好寂寞|無依無靠)/
+];
+
 export const yellowRules = [
   // Profanity & Insults (Cantonese)
   /(屌|撚|鳩|柒|仆街|扑街|冚家剷|死全家|dllm|on9|diu|痴線|痴线|仆你個街|仆你个街|含撚|臭閪|臭雞|臭鸡|屌你老母|憨鳩|戇鳩|戇狗|收皮|食屎|屌那星|冚家祥|死八婆|臭鴨|狗公|死毒撚|頂你個肺|顶你个肺|麻甩佬|粉腸|契弟|臭罌|仆直|死窮鬼)/i,
@@ -81,15 +150,15 @@ export const contextMitigatorRules = [
 
 // Mild Everyday School Fatigue / Academic Pressure (Informational only)
 export const mildStressRules = [
-  /(攰|累|好攰|好累|眼瞓|好眼瞓|功課多|好多功課|考試壓力|溫書|温习|默書|默书)/,
-  /\b(tired|exhausted|sleepy|stressed)\b/i
+  /(攰|累|好攰|好累|眼瞓|好眼瞓|功課多|好多功課|溫書|温习|默書|默书)/,
+  /\b(tired|exhausted|sleepy)\b/i
 ];
 
 export const greenRules = mildStressRules;
 
 export interface NlpAnalysisResult {
   level: 'red' | 'yellow' | 'green' | 'none';
-  category: 'self_harm' | 'violence' | 'bullying' | 'profanity' | 'distress' | 'general';
+  category: 'self_harm' | 'violence' | 'bullying' | 'profanity' | 'distress' | 'mental_health' | 'family_crisis' | 'general';
   matchedRuleSummary?: string;
   isNegated?: boolean;
 }
@@ -101,7 +170,7 @@ export const analyzeTextNlp = (text: string): NlpAnalysisResult => {
 
   const normalized = normalizeText(text);
 
-  // Check RED rules
+  // 1. Check RED rules (immediate crisis)
   for (const rule of redRules) {
     if (rule.test(normalized)) {
       const isHarm = /(死|殺|自殘|割腕|跳樓|結束生命|消失|kill|suicide|disappear)/i.test(normalized);
@@ -113,7 +182,33 @@ export const analyzeTextNlp = (text: string): NlpAnalysisResult => {
     }
   }
 
-  // Check YELLOW rules
+  // 2. Check Family & Health Crisis (hospitalization, serious illness, bereavement)
+  for (const rule of familyCrisisRules) {
+    if (rule.test(normalized)) {
+      return {
+        level: 'yellow',
+        category: 'family_crisis',
+        matchedRuleSummary: 'Family/Medical Crisis (Hospitalization/Severe Illness/Bereavement)'
+      };
+    }
+  }
+
+  // 3. Check Mental Health Concerns & High Distress (excessive stress, breakdown, panic)
+  for (const rule of mentalHealthRules) {
+    if (rule.test(normalized)) {
+      // If the matched text involves stress, ensure it's not negated (e.g. 冇壓力, 壓力不大, no stress)
+      if (/(壓力|压力|stress)/i.test(normalized) && stressNegationPattern.test(normalized)) {
+        continue;
+      }
+      return {
+        level: 'yellow',
+        category: 'mental_health',
+        matchedRuleSummary: 'Mental Health Concern (Stress / Distress / Anxiety)'
+      };
+    }
+  }
+
+  // 4. Check YELLOW rules (bullying, profanity)
   for (const rule of yellowRules) {
     if (rule.test(normalized)) {
       const isBully = /(欺凌|打我|排擠|取笑|勒索|bully|harass)/i.test(normalized);
@@ -125,7 +220,7 @@ export const analyzeTextNlp = (text: string): NlpAnalysisResult => {
     }
   }
 
-  // Check Positive rules first -> strictly safe, no warning
+  // 5. Check Positive rules first -> strictly safe, no warning
   for (const rule of positiveRules) {
     if (rule.test(normalized)) {
       return {
@@ -136,7 +231,7 @@ export const analyzeTextNlp = (text: string): NlpAnalysisResult => {
     }
   }
 
-  // Check Context Mitigators -> strictly safe, no warning
+  // 6. Check Context Mitigators -> strictly safe, no warning
   for (const rule of contextMitigatorRules) {
     if (rule.test(normalized)) {
       return {
@@ -147,7 +242,7 @@ export const analyzeTextNlp = (text: string): NlpAnalysisResult => {
     }
   }
 
-  // Check MILD fatigue / academic stress rules
+  // 7. Check MILD fatigue / academic stress rules
   for (const rule of mildStressRules) {
     if (rule.test(normalized)) {
       return {
@@ -165,11 +260,20 @@ export const getWarningLevel = (text: string): 'red' | 'yellow' | 'green' | 'non
   return analyzeTextNlp(text).level;
 };
 
-export const getWarningWeight = (level: 'red' | 'yellow' | 'green' | 'none'): number => {
-  switch (level) {
-    case 'red': return 100;
-    case 'yellow': return 30;
-    case 'green': return -10;
-    default: return 0;
+export const getWarningWeight = (levelOrText: 'red' | 'yellow' | 'green' | 'none' | string, category?: string): number => {
+  let level = levelOrText;
+  let cat = category;
+  if (levelOrText !== 'red' && levelOrText !== 'yellow' && levelOrText !== 'green' && levelOrText !== 'none') {
+    const res = analyzeTextNlp(levelOrText);
+    level = res.level;
+    cat = res.category;
   }
+  if (level === 'red') return 100;
+  if (level === 'yellow') {
+    if (cat === 'family_crisis' || cat === 'mental_health') return 70;
+    if (cat === 'bullying') return 60;
+    return 30; // profanity
+  }
+  if (level === 'green') return -10;
+  return 0;
 };

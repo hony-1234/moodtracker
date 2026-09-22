@@ -1,0 +1,8 @@
+Total students in Excel CSV: 571
+Total students in dummyData.js: 571
+
+Missing in dummyData.js: 0
+
+Extra in dummyData.js: 0
+
+Field Mismatches: 0

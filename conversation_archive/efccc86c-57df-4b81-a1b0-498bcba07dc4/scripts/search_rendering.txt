@@ -1,0 +1,184 @@
+Searching for student rendering elements in app.js:
+Line 8: activeTab: 'award-points',
+Line 10: scannedStudent: null, // 教師發放積分卡
+Line 15: classFilter: '',
+Line 25: localStorage.removeItem('student_points_firebase_config');
+Line 34: if (!localStorage.getItem('student_points_db_students')) {
+Line 35: localStorage.setItem('student_points_db_students', JSON.stringify(window.DEFAULT_STUDENTS));
+Line 37: if (!localStorage.getItem('student_points_db_gifts')) {
+Line 38: localStorage.setItem('student_points_db_gifts', JSON.stringify(window.DEFAULT_GIFTS));
+Line 40: if (!localStorage.getItem('student_points_db_transactions')) {
+Line 41: localStorage.setItem('student_points_db_transactions', JSON.stringify(window.DEFAULT_TRANSACTIONS));
+Line 44: state.students = JSON.parse(localStorage.getItem('student_points_db_students'));
+Line 45: state.gifts = JSON.parse(localStorage.getItem('student_points_db_gifts'));
+Line 46: state.transactions = JSON.parse(localStorage.getItem('student_points_db_transactions'));
+Line 107: localStorage.setItem('student_points_firebase_config', JSON.stringify(config));
+Line 112: localStorage.removeItem('student_points_firebase_config');
+Line 121: let configStr = localStorage.getItem('student_points_firebase_config');
+Line 172: dot.className = "status-dot";
+Line 175: dot.className = "status-dot connecting";
+Line 178: dot.className = "status-dot local";
+Line 189: localStorage.setItem('student_points_db_students', JSON.stringify(state.students));
+Line 203: points: existing.points !== undefined ? existing.points : 0,
+Line 233: localStorage.setItem('student_points_db_students', JSON.stringify(state.students));
+Line 242: localStorage.setItem('student_points_db_gifts', JSON.stringify(state.gifts));
+Line 251: localStorage.setItem('student_points_db_gifts', JSON.stringify(state.gifts));
+Line 261: localStorage.setItem('student_points_db_transactions', JSON.stringify(state.transactions));
+Line 266: async awardPoints(studentId, points, reason) {
+Line 270: student.points += points;
+Line 279: points: points,
+Line 293: if (student.points < gift.cost) throw new Error("學生點數餘額不足，無法兌換。");
+Line 296: student.points -= gift.cost;
+Line 309: points: -gift.cost,
+Line 366: if (state.activeTab === 'award-points') {
+Line 367: state.scannedStudent = student;
+Line 368: renderScannedStudentProfile();
+Line 387: btn.classList.remove('active');
+Line 388: if (btn.dataset.tab === tabId) btn.classList.add('active');
+Line 393: screen.classList.remove('active');
+Line 394: if (screen.id === `${tabId}-screen`) screen.classList.add('active');
+Line 398: if (tabId === 'award-points') {
+Line 399: renderScannedStudentProfile();
+Line 415: toast.className = `toast ${type}`;
+Line 423: <i class="fas ${iconClass}"></i>
+Line 442: line.className = `console-line ${type}`;
+Line 474: function renderScannedStudentProfile() {
+Line 475: const s = state.scannedStudent;
+Line 476: const profileContainer = document.getElementById('scanned-student-profile');
+Line 481: <i class="fas fa-id-card" style="font-size: 32px; margin-bottom: 12px; color: var(--text-dim)"></i>
+Line 491: <div class="student-profile-panel">
+Line 492: <div class="student-avatar">${s.name.charAt(0)}</div>
+Line 493: <div class="student-details">
+Line 495: <p>卡片 ID: <strong>${s.id}</strong> | 班級: <strong>${s.class}</strong> | 年級: <strong>${s.year}</strong></p>
+Line 497: <div class="student-points-badge">
+Line 498: <div class="points-num">${s.points}</div>
+Line 499: <div class="points-label">當前點數</div>
+Line 507: const s = state.scannedStudent;
+Line 511: const customInput = document.getElementById('custom-points-input');
+Line 513: let pointsAwarded = 0;
+Line 515: pointsAwarded = parseInt(customInput.value);
+Line 517: pointsAwarded = parseInt(activePreset.dataset.val);
+Line 520: if (isNaN(pointsAwarded) || pointsAwarded <= 0) {
+Line 530: const updatedStudent = await DB.awardPoints(s.id, pointsAwarded, reason);
+Line 531: state.scannedStudent = updatedStudent;
+Line 533: renderScannedStudentProfile();
+Line 534: logConsole(`成功: 為學生 [${updatedStudent.name}] 增發 +${pointsAwarded} 點數。原因: "${reason}"`, "success");
+Line 535: showToast(`成功為 ${updatedStudent.name} 加分 +${pointsAwarded}！`, "success");
+Line 556: <div class="student-kiosk-empty">
+Line 557: <i class="fas fa-wifi"></i>
+Line 568: <div class="kiosk-student-bar">
+Line 569: <div class="kiosk-student-info">
+Line 570: <div class="kiosk-avatar">${s.name.charAt(0)}</div>
+Line 571: <div class="kiosk-meta">
+Line 573: <p>學生卡 ID: <strong>${s.id}</strong> | 班級: <strong>${s.class}</strong> | 年級: <strong>${s.year}</strong></p>
+Line 576: <div class="kiosk-balance">
+Line 577: <div class="bal-num">${s.points}</div>
+Line 578: <div class="bal-label">我的可用點數餘額</div>
+Line 582: <div class="page-header" style="margin-top: 40px; margin-bottom: 20px;">
+Line 583: <div class="page-title">
+Line 587: <button class="btn-style secondary" id="student-signout-btn"><i class="fas fa-sign-out-alt"></i> 登出並退卡</button>
+Line 590: <div class="gifts-grid" id="kiosk-gifts-grid"></div>
+Line 609: const isAffordable = student.points >= gift.cost;
+Line 614: let btnIcon = `<i class="fas fa-gift"></i>`;
+Line 619: btnIcon = `<i class="fas fa-ban"></i>`;
+Line 622: btnText = `點數不足 (還差 ${gift.cost - student.points} 點)`;
+Line 623: btnIcon = `<i class="fas fa-lock"></i>`;
+Line 627: giftCard.className = cardClass;
+Line 629: <div class="gift-image-wrapper">
+Line 631: <div class="gift-cost-badge">
+Line 632: <i class="fas fa-star" style="color: var(--warning)"></i> ${gift.cost} 點
+Line 635: <div class="gift-info">
+Line 638: <div class="gift-meta-row">
+Line 639: <span class="gift-stock ${gift.stock <= 3 ? 'low-stock' : ''}">
+Line 640: <i class="fas fa-cubes"></i> 當前存貨：${gift.stock} 件
+Line 643: <button class="gift-redeem-btn" data-gift-id="${gift.id}" ${(!inStock || !isAffordable) ? 'disabled' : ''}>
+Line 666: 當前擁擁點數: <strong>${state.kioskStudent.points} 點</strong><br>
+Line 667: 兌換後剩餘點數: <strong style="color: var(--success);">${state.kioskStudent.points - gift.cost} 點</strong>
+Line 671: overlay.classList.add('active');
+Line 685: overlay.classList.remove('active');
+Line 707: invCard.className = "inventory-card";
+Line 709: <img class="inventory-img" src="${gift.image}" alt="${gift.name}">
+Line 710: <div class="inventory-details">
+Line 712: <div class="inventory-price-stock">
+Line 713: <span class="inv-price"><i class="fas fa-star"></i> ${gift.cost} 點</span>
+Line 714: <span class="inv-stock"><i class="fas fa-cubes"></i> 剩餘庫存：${gift.stock}</span>
+Line 717: <div class="inventory-actions">
+Line 718: <button class="action-icon-btn edit-btn" data-id="${gift.id}" title="編輯"><i class="fas fa-edit"></i></button>
+Line 719: <button class="action-icon-btn delete-btn" data-id="${gift.id}" title="刪除"><i class="fas fa-trash-alt"></i></button>
+Line 769: overlay.classList.add('active');
+Line 822: document.getElementById('add-gift-modal').classList.remove('active');
+Line 841: const totalPointsAwarded = state.students.reduce((sum, s) => sum + s.points + s.redeemed, 0);
+Line 842: const activeBalance = state.students.reduce((sum, s) => sum + s.points, 0);
+Line 846: document.getElementById('stat-total-points').innerText = totalPointsAwarded;
+Line 849: document.getElementById('stat-average-points').innerText = averagePoints;
+Line 858: btn.classList.remove('active');
+Line 859: if (btn.dataset.reportTab === reportTabId) btn.classList.add('active');
+Line 867: const classF = state.classFilter;
+Line 875: const matchesClass = !classF || s.class === classF;
+Line 881: filteredStudents.sort((a, b) => b.points - a.points);
+Line 884: <div class="table-wrapper">
+Line 904: <td>${s.class} 班</td>
+Line 906: <td style="color:var(--success); font-weight:700;">${s.points} 點</td>
+Line 908: <td style="font-weight:600;">${s.points + s.redeemed} 點</td>
+Line 916: } else if (state.activeReportTab === 'by-classes') {
+Line 917: const classMap = {};
+Line 919: if (!classMap[s.class]) {
+Line 920: classMap[s.class] = { class: s.class, year: s.year, count: 0, totalPoints: 0, totalRedeemed: 0 };
+Line 922: classMap[s.class].count += 1;
+Line 923: classMap[s.class].totalPoints += s.points;
+Line 924: classMap[s.class].totalRedeemed += s.redeemed;
+Line 927: const classRows = Object.values(classMap);
+Line 928: classRows.sort((a, b) => b.totalPoints / b.count - a.totalPoints / a.count); // 按人均得分排列
+Line 931: <div class="table-wrapper">
+Line 945: ${classRows.map((c, idx) => `
+Line 948: <td style="font-weight:600; color:var(--secondary);">${c.class} 班</td>
+Line 956: ${classRows.length === 0 ? `<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">暫無可用的班級彙總數據。</td></tr>` : ''}
+Line 968: yearMap[s.year].totalPoints += s.points;
+Line 976: <div class="table-wrapper">
+Line 1010: <div class="table-wrapper">
+Line 1036: <td style="font-weight:700; color:${t.points > 0 ? 'var(--success)' : 'var(--danger)'};">
+Line 1037: ${t.points > 0 ? '+' : ''}${t.points} 點
+Line 1064: "所屬班級": s.class + "班",
+Line 1066: "可用點數餘額 (點)": s.points,
+Line 1068: "累計獲取總積分 (點)": s.points + s.redeemed
+Line 1074: const classMap = {};
+Line 1076: if (!classMap[s.class]) {
+Line 1077: classMap[s.class] = { "Class": s.class, "Year Group": s.year, "Count": 0, "Points": 0, "Redeemed": 0 };
+Line 1079: classMap[s.class]["Count"] += 1;
+Line 1080: classMap[s.class]["Points"] += s.points;
+Line 1081: classMap[s.class]["Redeemed"] += s.redeemed;
+Line 1083: const classData = Object.values(classMap).map(c => ({
+Line 1091: classData.sort((a, b) => b["班級人均分值 (點)"] - a["班級人均分值 (點)"]);
+Line 1100: yearMap[s.year]["Points"] += s.points;
+Line 1119: "點數變更 (點)": t.points
+Line 1126: const wsClasses = window.XLSX.utils.json_to_sheet(classData);
+Line 1223: const className = String(row["所屬班級 (必填)"] || row["所屬班級"] || row["班級"] || row["Class"] || "1A").trim();
+Line 1225: const points = parseInt(row["可用點數餘額 (選填)"] || row["可用點數"] || row["積分"] || row["餘額"] || row["Points"] || "0");
+Line 1242: class: className,
+Line 1244: points: isNaN(points) ? 0 : points,
+Line 1259: state.scannedStudent = null;
+Line 1286: div.className = "sim-student-row";
+Line 1288: <div class="sim-stud-meta">
+Line 1290: <p>卡: <strong>${student.id}</strong> | ${student.class}班 | 點數: <strong>${student.points}</strong></p>
+Line 1292: <div class="sim-swipe-badge">感應刷卡</div>
+Line 1315: const savedConfig = localStorage.getItem('student_points_firebase_config');
+Line 1337: overlay.classList.add('active');
+Line 1356: document.getElementById('firebase-config-modal').classList.remove('active');
+Line 1368: document.getElementById('firebase-config-modal').classList.remove('active');
+Line 1388: switchTab('award-points');
+Line 1402: document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+Line 1403: btn.classList.add('active');
+Line 1404: document.getElementById('custom-points-input').value = '';
+Line 1408: document.getElementById('custom-points-input').addEventListener('input', (e) => {
+Line 1410: document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+Line 1417: document.querySelectorAll('.category-chip').forEach(c => c.classList.remove('active'));
+Line 1418: chip.classList.add('active');
+Line 1427: document.getElementById('redeem-confirm-modal').classList.remove('active');
+Line 1435: document.getElementById('add-gift-modal').classList.remove('active');
+Line 1461: document.getElementById('report-class-filter').addEventListener('change', (e) => {
+Line 1462: state.classFilter = e.target.value;
+Line 1486: document.getElementById('simulator-panel').classList.toggle('expanded');
+Line 1502: document.getElementById('firebase-config-modal').classList.remove('active');
+Line 1508: document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active'));
+Line 1513: const classSelect = document.getElementById('report-class-filter');
+Line 1518: classSelect.appendChild(opt);

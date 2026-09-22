@@ -1,0 +1,9 @@
+=== Matches in C:\Users\Jerry\.gemini\antigravity\scratch\student-points-system\index.html ===
+Line 6: <meta name="description" content="全方位智能校園積分及禮品超市自助終端。支持 RFID 智能卡即時感應發分、學生自助積分餘額查詢與獎品兌換、教師庫存管理及多工作表 Excel 數據報表一鍵導出。">
+Line 7: <title>天主教善導小學積點系統</title>
+Line 28: <h1 style="background: linear-gradient(to right, #ffffff, #ff79c6, #00f0ff, #ffcc00); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-weight: 800; font-size: 22px;">天主教善導小學積點系統 🌟</h1>
+Line 35: 👩‍🏫 老師加分能量站
+Line 57: <!-- 視窗 1：教師發放積分 -->
+Line 61: <h2>教師發放加分點數</h2>
+Line 62: <p>【自動感應加分模式】請先在左側控制面板中設定點數與特質原因，隨後讓學生直接感應刷卡，系統將自動累加發放！</p>
+Line 67: <!-- 左欄：控制加分面板 -->

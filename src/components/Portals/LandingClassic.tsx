@@ -6,9 +6,11 @@ import { SkeletalEnEn } from './SkeletalEnEn';
 import { subscribeActiveMascot, MascotId } from '../../firebase/services';
 
 export interface LandingClassicProps {
-  setViewState: (view: 'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH') => void;
+  setViewState: (view: 'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH' | 'POINTS_REWARD_SYSTEM') => void;
   setPrivacyModalVisible: (visible: boolean) => void;
   onSwitchToCartoon?: () => void;
+  onOpenTeacherCreditSystem?: () => void;
+  onOpenPrefectCheckin?: () => void;
 }
 
 
@@ -988,11 +990,9 @@ export function LandingClassic({ setViewState, setPrivacyModalVisible, onSwitchT
     }));
     setParticles((prev) => [...prev, ...newParticles].slice(-40));
 
-    try {
-      window.open('https://hony-1234.github.io/student-points-system/', '_blank', 'noopener,noreferrer');
-    } catch {
-      window.location.href = 'https://hony-1234.github.io/student-points-system/';
-    }
+    setTimeout(() => {
+      setViewState('POINTS_REWARD_SYSTEM');
+    }, 350);
   };
 
   // Synchronize audio mute state on mount

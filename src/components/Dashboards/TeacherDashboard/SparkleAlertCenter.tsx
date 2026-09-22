@@ -160,7 +160,7 @@ export const SparkleAlertCenter: React.FC<SparkleAlertCenterProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-1 font-medium leading-relaxed">
-                由 Gemini Sparkle 智能自主接管情緒預警發送工作。當檢測到高危危機、連續低分（僅計上課日）或情緒驟降時，全自動於雲端直發信件。
+                由 Gemini Sparkle 智能自主接管情緒預警發送工作。當檢測到高危危機或連續低分（僅計上課日）時，全自動於雲端直發信件。
               </p>
             </div>
           </div>
@@ -388,6 +388,7 @@ export const SparkleAlertCenter: React.FC<SparkleAlertCenterProps> = ({
                         <td className="px-3.5 py-2 text-slate-500 whitespace-nowrap font-mono text-[11px]">{r.timestamp}</td>
                         <td className="px-3.5 py-2 font-bold text-slate-800">
                           {r.alertType === 'CRITICAL_NLP' ? '🚨 危機言論' :
+                           r.alertType === 'MENTAL_HEALTH_CONCERN' ? '💛 身心關注' :
                            r.alertType === 'CONSECUTIVE_LOW' ? '📉 連續低分' :
                            r.alertType === 'MORNING_REPORT' ? '🌅 每日晨報' :
                            r.alertType === 'TEST' ? '🧪 測試發信' : r.alertType}

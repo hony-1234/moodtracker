@@ -10,7 +10,8 @@ import {
   UserCredential
 } from 'firebase/auth';
 import { auth, db } from './config';
-import { doc, getDoc, setDoc, onSnapshot, collection, query, where, getDocs, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, onSnapshot, collection, query, where, getDocs, deleteDoc, runTransaction, updateDoc } from 'firebase/firestore';
+import { getDisplayDate, getUnixTime, parseDateString } from '../utils/dateHelpers';
 import { OperationType, FirestoreErrorInfo } from '../types';
 import { StudentDiaryEntry } from '../types/diary';
 
@@ -114,10 +115,14 @@ export const formatAuthErrorMessage = (error: any): string => {
       return '網路連線失敗，請檢查網路狀態。';
     case 'auth/popup-closed-by-user':
       return 'Google 登入視窗已關閉，請重新點擊進行驗證。';
+    case 'auth/popup-blocked':
+      return '瀏覽器封鎖了彈出式登入視窗，請在瀏覽器網址列旁允許本網站開啟彈出視窗後重試。';
     case 'auth/cancelled-popup-request':
       return '已取消先前的登入請求。';
-    case 'auth/unauthorized-domain':
-      return '此網域尚未在 Firebase 授權網域清單中，請在 Firebase Console > Authentication > 設定 > 授權網域中加入 localhost。';
+    case 'auth/unauthorized-domain': {
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname : '當前網域';
+      return `⚠️ 當前網域 [ ${currentHost} ] 尚未在 Firebase 授權網域清單中。請在 Firebase Console（專案 schoolmoodsystem）> Authentication > 設定 > 授權網域中新增「${currentHost}」。`;
+    }
     default:
       return error?.message || '身份驗證失敗，請重試。';
   }
@@ -371,7 +376,7 @@ export const deleteStudentDiaryEntry = async (diaryId: string): Promise<void> =>
 };
 
 export interface StudentAlertEmailParams {
-  alertType: 'CRITICAL_NLP' | 'CONSECUTIVE_LOW' | 'EMOTIONAL_DROP';
+  alertType: 'CRITICAL_NLP' | 'CONSECUTIVE_LOW' | 'EMOTIONAL_DROP' | 'MENTAL_HEALTH_CONCERN';
   studentClass: string;
   studentNumber: string;
   studentName?: string;
@@ -388,8 +393,21 @@ export interface StudentAlertEmailParams {
 
 export function buildStudentAlertEmailHtml(params: StudentAlertEmailParams): string {
   const isCritical = params.alertType === 'CRITICAL_NLP';
-  const headerBg = isCritical ? 'linear-gradient(135deg, #7F1D1D 0%, #B91C1C 100%)' : 'linear-gradient(135deg, #78350F 0%, #D97706 100%)';
-  const badgeTitle = isCritical ? '🚨 學生高危言論緊急預警' : (params.alertType === 'EMOTIONAL_DROP' ? '📉 學生情緒驟降預警' : '⚠️ 學生連續多日低落預警');
+  const isMentalHealth = params.alertType === 'MENTAL_HEALTH_CONCERN';
+  const headerBg = isCritical 
+    ? 'linear-gradient(135deg, #7F1D1D 0%, #B91C1C 100%)' 
+    : isMentalHealth
+      ? 'linear-gradient(135deg, #92400E 0%, #D97706 100%)'
+      : 'linear-gradient(135deg, #78350F 0%, #D97706 100%)';
+  const badgeTitle = isCritical 
+    ? '🚨 學生高危言論緊急預警' 
+    : (isMentalHealth
+        ? '💛 學生身心健康與家庭變故關懷預警'
+        : (params.alertType === 'EMOTIONAL_DROP' ? '📉 學生情緒驟降預警' : '⚠️ 學生連續多日低落預警'));
+
+  const reasonBg = isCritical ? '#FEF2F2' : (isMentalHealth ? '#FFFBEB' : '#FEF2F2');
+  const reasonBorder = isCritical ? '#EF4444' : (isMentalHealth ? '#F59E0B' : '#EF4444');
+  const reasonText = isCritical ? '#991B1B' : (isMentalHealth ? '#92400E' : '#991B1B');
 
   return `<!DOCTYPE html>
 <html>
@@ -428,7 +446,7 @@ export function buildStudentAlertEmailHtml(params: StudentAlertEmailParams): str
 
       <div style="margin-bottom: 20px;">
         <div style="font-size: 12px; font-weight: 800; color: #334155; text-transform: uppercase; margin-bottom: 6px;">觸發原因</div>
-        <div style="background: #FEF2F2; border-left: 4px solid #EF4444; padding: 12px 14px; border-radius: 0 8px 8px 0; font-size: 13px; color: #991B1B; font-weight: 700;">
+        <div style="background: ${reasonBg}; border-left: 4px solid ${reasonBorder}; padding: 12px 14px; border-radius: 0 8px 8px 0; font-size: 13px; color: ${reasonText}; font-weight: 700;">
           ${params.reason}
         </div>
       </div>
@@ -466,10 +484,230 @@ export function buildStudentAlertEmailHtml(params: StudentAlertEmailParams): str
 </html>`;
 }
 
-export const saveDailyReportToFirestore = async (report: any) => {
+export type ScheduledReportSlot = '09:00' | '13:00';
+
+/**
+ * Fetch and compile all school mood reports directly from Firestore across all 23 classes (1A to 6D).
+ * Guarantees 100% complete school-wide data compilation regardless of any local dashboard filter.
+ */
+export const fetchAllSchoolCompiledMoodReports = async (): Promise<any[]> => {
   try {
-    const docRef = doc(db, 'daily_morning_reports', report.reportDate);
-    await setDoc(docRef, { ...report, updatedAt: new Date().toISOString() }, { merge: true });
+    const qGlobal = query(collection(db, "mood_reports"));
+    const snapshot = await getDocs(qGlobal);
+    const dList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+      .filter((r: any) => parseInt(r.moodScore || r.心情指數 || 5) !== 0);
+
+    const oneYearAgoTime = Date.now() - 365 * 24 * 60 * 60 * 1000;
+    const tomorrowTime = Date.now() + 86400000;
+
+    const uniqueReports = new Map<string, any>();
+    dList.forEach((r: any) => {
+      const ds = getDisplayDate(r);
+      if (!ds || ds === "INVALID_DATE" || ds.includes('0026/') || ds.includes('/0026')) return;
+
+      const itemTime = getUnixTime(r);
+      if (itemTime < oneYearAgoTime || itemTime > tomorrowTime) return;
+
+      const sId = String(r.studentNumber || r.學號 || '').trim();
+      const key = sId ? `${r.class || r.班別 || ''}_${sId}_${ds}` : r.id;
+
+      if (!uniqueReports.has(key)) {
+        uniqueReports.set(key, r);
+      } else {
+        const existing = uniqueReports.get(key);
+        const existingComment = String(existing.comment || existing.有事情想向老師分享 || "").trim();
+        const incomingComment = String(r.comment || r.有事情想向老師分享 || "").trim();
+
+        if (!existingComment && incomingComment) {
+          uniqueReports.set(key, r);
+        } else if (existingComment && !incomingComment) {
+          // keep existing record with comment
+        } else {
+          // Both have comments or neither has comments: prioritize latest submission
+          const existingTime = getUnixTime(existing);
+          const incomingTime = getUnixTime(r);
+          if (incomingTime >= existingTime) {
+            uniqueReports.set(key, r);
+          }
+        }
+      }
+    });
+
+    return Array.from(uniqueReports.values());
+  } catch (err) {
+    console.error("Failed to fetch all school compiled mood reports:", err);
+    return [];
+  }
+};
+
+/**
+ * Acquire distributed lock for scheduled report dispatch via atomic Firestore transaction.
+ * Strictly guarantees only ONE single client executes report generation and email dispatch,
+ * preventing duplicate and incomplete emails.
+ */
+export const acquireScheduledReportLock = async (
+  dateStr: string,
+  slot: ScheduledReportSlot
+): Promise<{ acquired: boolean; reason?: 'ALREADY_SENT' | 'IN_PROGRESS' | 'ERROR' }> => {
+  const safeDate = String(dateStr).replace(/\//g, '-');
+  const slotClean = slot.replace(':', '');
+  const lockDocId = `${safeDate}_${slotClean}`;
+  const lockRef = doc(db, 'report_dispatch_locks', lockDocId);
+
+  try {
+    const result = await runTransaction(db, async (txn) => {
+      const snap = await txn.get(lockRef);
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.status === 'sent') {
+          return { acquired: false, reason: 'ALREADY_SENT' as const };
+        }
+        if (data.status === 'in_progress') {
+          const lockAge = Date.now() - (data.lockedAt || 0);
+          // 5-minute active lease: if locked within last 5 minutes, block other clients
+          if (lockAge < 5 * 60 * 1000) {
+            return { acquired: false, reason: 'IN_PROGRESS' as const };
+          }
+        }
+      }
+
+      // Claim lock
+      txn.set(lockRef, {
+        date: safeDate,
+        slot,
+        status: 'in_progress',
+        lockedAt: Date.now(),
+        lockedBy: typeof window !== 'undefined' ? (window.navigator?.userAgent || 'browser') : 'system',
+        createdAt: new Date().toISOString()
+      }, { merge: true });
+
+      return { acquired: true };
+    });
+
+    return result;
+  } catch (err) {
+    console.error(`Failed to acquire distributed lock for report ${lockDocId}:`, err);
+    return { acquired: false, reason: 'ERROR' };
+  }
+};
+
+/**
+ * Mark scheduled report as sent successfully in Firestore lock
+ */
+export const markScheduledReportCompleted = async (
+  dateStr: string,
+  slot: ScheduledReportSlot,
+  reportId: string,
+  recipients: string[]
+): Promise<void> => {
+  const safeDate = String(dateStr).replace(/\//g, '-');
+  const slotClean = slot.replace(':', '');
+  const lockDocId = `${safeDate}_${slotClean}`;
+  const lockRef = doc(db, 'report_dispatch_locks', lockDocId);
+
+  try {
+    await setDoc(lockRef, {
+      status: 'sent',
+      sentAt: new Date().toISOString(),
+      reportId,
+      recipients,
+      slot
+    }, { merge: true });
+  } catch (err) {
+    console.error(`Failed to mark scheduled report completed ${lockDocId}:`, err);
+  }
+};
+
+/**
+ * Release scheduled report lock on failure so a retry can safely occur
+ */
+export const releaseScheduledReportLock = async (
+  dateStr: string,
+  slot: ScheduledReportSlot,
+  errorMsg: string
+): Promise<void> => {
+  const safeDate = String(dateStr).replace(/\//g, '-');
+  const slotClean = slot.replace(':', '');
+  const lockDocId = `${safeDate}_${slotClean}`;
+  const lockRef = doc(db, 'report_dispatch_locks', lockDocId);
+
+  try {
+    await setDoc(lockRef, {
+      status: 'failed',
+      failedAt: new Date().toISOString(),
+      lastError: errorMsg
+    }, { merge: true });
+  } catch (err) {
+    console.error(`Failed to release scheduled report lock ${lockDocId}:`, err);
+  }
+};
+
+export const saveDailyReportToFirestore = async (report: any, slot?: ScheduledReportSlot) => {
+  try {
+    const safeDate = String(report.reportDate || new Date().toISOString().split('T')[0]).replace(/\//g, '-');
+    const slotSuffix = slot ? `_${slot.replace(':', '')}` : '';
+    const docId = `${safeDate}${slotSuffix}`;
+    const docRef = doc(db, 'daily_morning_reports', docId);
+
+    // Safeguard: Check if existing report has already been sent
+    // A preview or "重新匯總" must NEVER downgrade a sent report back to 'generated'
+    let finalStatus = report.status || 'generated';
+    let finalSentAt = report.sentAt;
+    let finalSentTo = report.sentTo;
+
+    try {
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        const existing = snap.data();
+        if (existing.status === 'sent' && finalStatus !== 'sent') {
+          finalStatus = 'sent';
+          finalSentAt = finalSentAt || existing.sentAt;
+          finalSentTo = finalSentTo || existing.sentTo;
+        }
+      }
+    } catch (e) {
+      console.warn('Could not check existing doc status:', e);
+    }
+
+    const payload = {
+      ...report,
+      reportDate: safeDate,
+      slot: slot || report.reportSlot || '09:00',
+      status: finalStatus,
+      sentAt: finalSentAt || null,
+      sentTo: finalSentTo || null,
+      updatedAt: new Date().toISOString()
+    };
+
+    await setDoc(docRef, payload, { merge: true });
+
+    // Also maintain base date doc for backwards compatibility
+    if (slotSuffix) {
+      const baseRef = doc(db, 'daily_morning_reports', safeDate);
+      let baseStatus = payload.status;
+      let baseSentAt = payload.sentAt;
+      let baseSentTo = payload.sentTo;
+      try {
+        const baseSnap = await getDoc(baseRef);
+        if (baseSnap.exists()) {
+          const baseData = baseSnap.data();
+          if (baseData.status === 'sent' && baseStatus !== 'sent') {
+            baseStatus = 'sent';
+            baseSentAt = baseSentAt || baseData.sentAt;
+            baseSentTo = baseSentTo || baseData.sentTo;
+          }
+        }
+      } catch (e) {
+        console.warn('Could not check existing base doc status:', e);
+      }
+
+      await setDoc(baseRef, {
+        ...payload,
+        status: baseStatus,
+        sentAt: baseSentAt || null,
+        sentTo: baseSentTo || null
+      }, { merge: true });
+    }
     return true;
   } catch (err) {
     console.error('Failed to save daily report to Firestore:', err);
@@ -477,11 +715,21 @@ export const saveDailyReportToFirestore = async (report: any) => {
   }
 };
 
-export const getDailyReportFromFirestore = async (dateStr: string) => {
+export const getDailyReportFromFirestore = async (dateStr: string, slot?: ScheduledReportSlot) => {
   try {
-    const docRef = doc(db, 'daily_morning_reports', dateStr);
+    const safeDate = String(dateStr || new Date().toISOString().split('T')[0]).replace(/\//g, '-');
+    const slotSuffix = slot ? `_${slot.replace(':', '')}` : '';
+    const docId = `${safeDate}${slotSuffix}`;
+    const docRef = doc(db, 'daily_morning_reports', docId);
     const snap = await getDoc(docRef);
     if (snap.exists()) return snap.data();
+
+    // Fallback to base doc if slot doc not found
+    if (slotSuffix) {
+      const baseRef = doc(db, 'daily_morning_reports', safeDate);
+      const baseSnap = await getDoc(baseRef);
+      if (baseSnap.exists()) return baseSnap.data();
+    }
     return null;
   } catch (err) {
     console.error('Failed to get daily report from Firestore:', err);
@@ -492,9 +740,24 @@ export const getDailyReportFromFirestore = async (dateStr: string) => {
 export const getRecentDailyReports = async (limitCount: number = 7) => {
   try {
     const snap = await getDocs(collection(db, 'daily_morning_reports'));
-    const list: any[] = [];
-    snap.forEach(d => list.push(d.data()));
-    list.sort((a, b) => (b.reportDate || '').localeCompare(a.reportDate || ''));
+    const map = new Map<string, any>();
+    snap.forEach(d => {
+      const data = d.data();
+      const slot = data.reportSlot || data.slot || '09:00';
+      const key = `${data.reportDate || d.id.slice(0, 10)}_${slot}`;
+      if (!map.has(key)) {
+        map.set(key, { ...data, _docId: d.id });
+      } else {
+        const existing = map.get(key);
+        if (d.id.includes('_') && !existing._docId.includes('_')) {
+          map.set(key, { ...data, _docId: d.id });
+        } else if ((data.totalSubmissions || 0) > (existing.totalSubmissions || 0)) {
+          map.set(key, { ...data, _docId: d.id });
+        }
+      }
+    });
+    const list: any[] = Array.from(map.values());
+    list.sort((a, b) => (b.reportDate || '').localeCompare(a.reportDate || '') || (b.reportSlot || '').localeCompare(a.reportSlot || ''));
     return list.slice(0, limitCount);
   } catch (err) {
     console.error('Failed to list daily reports:', err);
@@ -527,3 +790,78 @@ export const getGeminiConfig = async () => {
     return null;
   }
 };
+
+/**
+ * Save new student profile to Firestore 'students' collection
+ */
+export const saveStudentToFirestore = async (student: import('../data/studentsRoster').StudentRecord): Promise<import('../data/studentsRoster').StudentRecord> => {
+  const docId = student.studentId?.trim() ? student.studentId.trim() : `student_${student.class}_${student.number}`;
+  const studentRef = doc(db, 'students', docId);
+  const data = {
+    ...student,
+    role: 'student',
+    school: '天主教善導小學',
+    schoolCode: 'GCCPS',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+  await setDoc(studentRef, data, { merge: true });
+  return student;
+};
+
+/**
+ * Fetch a student by their Google email from Firestore 'students' collection
+ */
+export const fetchStudentByEmailFromFirestore = async (email: string): Promise<import('../data/studentsRoster').StudentRecord | null> => {
+  if (!email) return null;
+  const cleanEmail = email.toLowerCase().trim();
+  try {
+    const q = query(collection(db, 'students'), where('email', '==', cleanEmail));
+    const snap = await getDocs(q);
+    if (!snap.empty) {
+      const docData = snap.docs[0].data();
+      const student: import('../data/studentsRoster').StudentRecord = {
+        class: docData.class || '',
+        number: typeof docData.number === 'string' ? parseInt(docData.number, 10) : (docData.number || 0),
+        chineseName: docData.chineseName || '',
+        englishName: docData.englishName || '',
+        studentId: docData.studentId || '',
+        email: cleanEmail
+      };
+      return student;
+    }
+  } catch (err) {
+    console.warn("fetchStudentByEmailFromFirestore failed:", err);
+  }
+  return null;
+};
+
+/**
+ * Synchronize all student profiles from Firestore 'students' collection
+ */
+export const syncAllStudentsFromFirestore = async (
+  onRegisterStudent?: (student: import('../data/studentsRoster').StudentRecord) => void
+): Promise<void> => {
+  try {
+    const snap = await getDocs(collection(db, 'students'));
+    snap.forEach((d) => {
+      const data = d.data();
+      if (data.class && data.number && data.chineseName) {
+        const student: import('../data/studentsRoster').StudentRecord = {
+          class: data.class,
+          number: typeof data.number === 'string' ? parseInt(data.number, 10) : data.number,
+          chineseName: data.chineseName,
+          englishName: data.englishName || '',
+          studentId: data.studentId || '',
+          email: data.email || ''
+        };
+        if (onRegisterStudent) {
+          onRegisterStudent(student);
+        }
+      }
+    });
+  } catch (err) {
+    console.warn("syncAllStudentsFromFirestore failed:", err);
+  }
+};
+

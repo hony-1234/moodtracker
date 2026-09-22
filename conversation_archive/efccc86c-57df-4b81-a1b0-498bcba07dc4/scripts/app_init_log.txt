@@ -1,0 +1,251 @@
+Total lines: 2492
+Line 2243: e.preventDefault();
+Line 2244: const config = {
+Line 2245: apiKey: document.getElementById('fb-api-key').value.trim(),
+Line 2246: authDomain: document.getElementById('fb-auth-domain').value.trim(),
+Line 2247: projectId: document.getElementById('fb-project-id').value.trim(),
+Line 2248: storageBucket: document.getElementById('fb-storage-bucket').value.trim(),
+Line 2249: messagingSenderId: document.getElementById('fb-messaging-sender').value.trim(),
+Line 2250: appId: document.getElementById('fb-app-id').value.trim(),
+Line 2251: };
+Line 2252: 
+Line 2253: if (!config.apiKey || !config.projectId || !config.appId) {
+Line 2254: showToast("請完整填寫核心 Firebase 參數 (API Key, Project ID, App ID)。", "warning");
+Line 2255: return;
+Line 2256: }
+Line 2257: 
+Line 2258: document.getElementById('firebase-config-modal').classList.remove('active');
+Line 2259: showToast("正在嘗試與 Google Firebase Firestore 雲端建立連接...", "info");
+Line 2260: 
+Line 2261: await DB.saveFirebaseConfig(config);
+Line 2262: 
+Line 2263: // 重新切換刷新數據狀態
+Line 2264: switchTab(state.activeTab);
+Line 2265: renderInteractiveSimulator();
+Line 2266: }
+Line 2267: 
+Line 2268: function handleFirebaseDisconnect() {
+Line 2269: DB.clearFirebaseConfig();
+Line 2270: document.getElementById('firebase-config-modal').classList.remove('active');
+Line 2271: 
+Line 2272: switchTab(state.activeTab);
+Line 2273: renderInteractiveSimulator();
+Line 2274: }
+Line 2275: 
+Line 2276: // =========================================================================
+Line 2277: // 應用程序初始化與生命週期引導
+Line 2278: // =========================================================================
+Line 2279: async function initApp() {
+Line 2280: // 1. 引導數據層初始化
+Line 2281: await DB.init();
+Line 2282: 
+Line 2283: // 2. 開啟物理讀卡感應器捕獲
+Line 2284: CardReader.init();
+Line 2285: 
+Line 2286: // 3. 繪製輔助模擬面板
+Line 2287: renderInteractiveSimulator();
+Line 2288: 
+Line 2289: // 4. 默認展示教師加分視窗
+Line 2290: switchTab('award-points');
+Line 2291: 
+Line 2292: // 5. 交互組件 DOM 事件綁定
+Line 2293: // 導航選項欄切換
+Line 2294: document.querySelectorAll('.nav-btn').forEach(btn => {
+Line 2295: btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+Line 2296: });
+Line 2297: 
+Line 2298: // 點擊頂部狀態欄打開雲端設定
+Line 2299: document.getElementById('db-status-bar').addEventListener('click', openFirebaseConfigModal);
+Line 2300: 
+Line 2301: // 教師快速積分加分選項綁定
+Line 2302: document.querySelectorAll('.preset-btn').forEach(btn => {
+Line 2303: btn.addEventListener('click', () => {
+Line 2304: document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+Line 2305: btn.classList.add('active');
+Line 2306: document.getElementById('custom-points-input').value = '';
+Line 2307: updateTeacherAwardStatus();
+Line 2308: });
+Line 2309: });
+Line 2310: 
+Line 2311: document.getElementById('custom-points-input').addEventListener('input', (e) => {
+Line 2312: if (e.target.value) {
+Line 2313: document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+Line 2314: }
+Line 2315: updateTeacherAwardStatus();
+Line 2316: });
+Line 2317: 
+Line 2318: // 教師加分預設分類綁定
+Line 2319: document.querySelectorAll('.category-chip').forEach(chip => {
+Line 2320: chip.addEventListener('click', () => {
+Line 2321: document.querySelectorAll('.category-chip').forEach(c => c.classList.remove('active'));
+Line 2322: chip.classList.add('active');
+Line 2323: updateTeacherAwardStatus();
+Line 2324: });
+Line 2325: });
+Line 2326: 
+Line 2327: // 德育 10 大指標下拉子選項點擊與懸停優化綁定
+Line 2328: const indChip = document.getElementById('indicators-chip');
+Line 2329: if (indChip) {
+Line 2330: indChip.addEventListener('click', (e) => {
+Line 2331: e.stopPropagation(); // 阻止冒泡，防止觸發 document 點擊關閉
+Line 2332: const wrapper = indChip.closest('.dropdown-wrapper');
+Line 2333: if (wrapper) {
+Line 2334: wrapper.classList.toggle('active');
+Line 2335: }
+Line 2336: });
+Line 2337: }
+Line 2338: 
+Line 2339: document.querySelectorAll('.dropdown-item').forEach(item => {
+Line 2340: item.addEventListener('click', (e) => {
+Line 2341: e.stopPropagation(); // 阻止冒泡
+Line 2342: const val = item.dataset.val;
+Line 2343: const displayVal = item.dataset.display || val;
+Line 2344: 
+Line 2345: document.querySelectorAll('.category-chip').forEach(c => c.classList.remove('active'));
+Line 2346: const indChip = document.getElementById('indicators-chip');
+Line 2347: if (indChip) {
+Line 2348: indChip.classList.add('active');
+Line 2349: indChip.setAttribute('data-selected-indicator', val);
+Line 2350: }
+Line 2351: document.getElementById('selected-indicator-label').innerText = displayVal;
+Line 2352: 
+Line 2353: // 關閉下拉選單
+Line 2354: const wrapper = item.closest('.dropdown-wrapper');
+Line 2355: if (wrapper) {
+Line 2356: wrapper.classList.remove('active');
+Line 2357: }
+Line 2358: 
+Line 2359: showToast(`已選特質指標: "${val}"`, "success");
+Line 2360: updateTeacherAwardStatus();
+Line 2361: });
+Line 2362: });
+Line 2363: 
+Line 2364: // 自定義加分理由輸入綁定
+Line 2365: const customReasonInput = document.getElementById('custom-reason-input');
+Line 2366: if (customReasonInput) {
+Line 2367: customReasonInput.addEventListener('input', updateTeacherAwardStatus);
+Line 2368: }
+Line 2369: 
+Line 2370: // 點擊頁面其他任何地方時，自動關閉下拉選單
+Line 2371: document.addEventListener('click', () => {
+Line 2372: const wrapper = document.querySelector('.dropdown-wrapper');
+Line 2373: if (wrapper) {
+Line 2374: wrapper.classList.remove('active');
+Line 2375: }
+Line 2376: });
+Line 2377: 
+Line 2378: // 教師提交加分 (現在作為自動感應狀態輔助按鈕)
+Line 2379: document.getElementById('teacher-award-btn').addEventListener('click', handleTeacherAwardPoints);
+Line 2380: 
+Line 2381: // 學生超市取消兌換與確認兌換
+Line 2382: document.getElementById('modal-cancel-redeem').addEventListener('click', () => {
+Line 2383: document.getElementById('redeem-confirm-modal').classList.remove('active');
+Line 2384: });
+Line 2385: document.getElementById('modal-confirm-redeem').addEventListener('click', handleConfirmRedemption);
+Line 2386: 
+Line 2387: // 獎品庫存面板與新增提交表單
+Line 2388: document.getElementById('add-gift-trigger-btn').addEventListener('click', () => triggerAddEditGiftModal());
+Line 2389: document.getElementById('gift-form').addEventListener('submit', handleSaveGiftForm);
+Line 2390: document.getElementById('gift-form-cancel').addEventListener('click', () => {
+Line 2391: document.getElementById('add-gift-modal').classList.remove('active');
+Line 2392: });
+Line 2393: 
+Line 2394: // 獎品本地圖片讀取預覽
+Line 2395: document.getElementById('gift-form-file').addEventListener('change', (e) => {
+Line 2396: const file = e.target.files[0];
+Line 2397: const preview = document.getElementById('form-img-preview');
+Line 2398: const prevBox = document.getElementById('preview-box-wrapper');
+Line 2399: 
+Line 2400: if (file) {
+Line 2401: const reader = new FileReader();
+Line 2402: reader.onload = (evt) => {
+Line 2403: preview.src = evt.target.result;
+Line 2404: preview.style.display = 'block';
+Line 2405: prevBox.style.display = 'none';
+Line 2406: };
+Line 2407: reader.readAsDataURL(file);
+Line 2408: }
+Line 2409: });
+Line 2410: 
+Line 2411: // 統計查詢篩選觸發
+Line 2412: document.getElementById('report-search-input').addEventListener('input', (e) => {
+Line 2413: state.searchQuery = e.target.value;
+Line 2414: renderReportSubTable();
+Line 2415: });
+Line 2416: 
+Line 2417: document.getElementById('report-class-filter').addEventListener('change', (e) => {
+Line 2418: state.classFilter = e.target.value;
+Line 2419: renderReportSubTable();
+Line 2420: });
+Line 2421: 
+Line 2422: document.getElementById('report-year-filter').addEventListener('change', (e) => {
+Line 2423: state.yearFilter = e.target.value;
+Line 2424: renderReportSubTable();
+Line 2425: });
+Line 2426: 
+Line 2427: document.querySelectorAll('.report-tab-btn').forEach(btn => {
+Line 2428: btn.addEventListener('click', () => switchReportTab(btn.dataset.reportTab));
+Line 2429: });
+Line 2430: 
+Line 2431: document.getElementById('report-export-btn').addEventListener('click', handleExportExcel);
+Line 2432: 
+Line 2433: // 學生名冊 Excel 匯入與範本下載事件綁定
+Line 2434: document.getElementById('report-template-btn').addEventListener('click', handleDownloadImportTemplate);
+Line 2435: document.getElementById('report-import-trigger-btn').addEventListener('click', () => {
+Line 2436: document.getElementById('report-import-file').click();
+Line 2437: });
+Line 2438: document.getElementById('report-import-file').addEventListener('change', handleImportExcel);
+Line 2439: 
+Line 2440: // 浮動測試面板折疊展開
+Line 2441: document.getElementById('sim-toggle-header').addEventListener('click', () => {
+Line 2442: document.getElementById('simulator-panel').classList.toggle('expanded');
+Line 2443: });
+Line 2444: 
+Line 2445: // 浮動手動刷卡模擬
+Line 2446: document.getElementById('sim-manual-input-btn').addEventListener('click', () => {
+Line 2447: const input = document.getElementById('sim-manual-id-field');
+Line 2448: if (input.value.trim()) {
+Line 2449: CardReader.onCardSwiped(input.value.trim());
+Line 2450: input.value = '';
+Line 2451: }
+Line 2452: });
+Line 2453: 
+Line 2454: // Firebase 雲端連接提交
+Line 2455: document.getElementById('fb-form').addEventListener('submit', handleFirebaseConfigSave);
+Line 2456: document.getElementById('fb-disconnect-btn').addEventListener('click', handleFirebaseDisconnect);
+Line 2457: document.getElementById('fb-form-cancel').addEventListener('click', () => {
+Line 2458: document.getElementById('firebase-config-modal').classList.remove('active');
+Line 2459: });
+Line 2460: 
+Line 2461: // 全局通用 Modal 點關閉邏輯
+Line 2462: document.querySelectorAll('.modal-close').forEach(btn => {
+Line 2463: btn.addEventListener('click', () => {
+Line 2464: document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active'));
+Line 2465: });
+Line 2466: });
+Line 2467: 
+Line 2468: // 動態拼裝班級與年級篩選下拉選項
+Line 2469: const classSelect = document.getElementById('report-class-filter');
+Line 2470: window.CLASSES_LIST.forEach(c => {
+Line 2471: const opt = document.createElement('option');
+Line 2472: opt.value = c;
+Line 2473: opt.innerText = `${c} 班`;
+Line 2474: classSelect.appendChild(opt);
+Line 2475: });
+Line 2476: 
+Line 2477: const yearSelect = document.getElementById('report-year-filter');
+Line 2478: window.YEARS_LIST.forEach(y => {
+Line 2479: const opt = document.createElement('option');
+Line 2480: opt.value = y;
+Line 2481: opt.innerText = y;
+Line 2482: yearSelect.appendChild(opt);
+Line 2483: });
+Line 2484: 
+Line 2485: // 6. 異步聯動 Firebase，在後台靜默連接，絕不阻塞 UI 操作！
+Line 2486: DB.initFirebaseAsync();
+Line 2487: 
+Line 2488: logConsole("Aura Merits 積分引擎加載成功。已預載入本地獨立數據庫。", "info");
+Line 2489: logConsole("硬件鍵盤感應攔截解碼器已在 (window:keydown) 正式掛載收聽。", "info");
+Line 2490: }
+Line 2491: 
+Line 2492: window.addEventListener('DOMContentLoaded', initApp);

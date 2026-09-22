@@ -1,0 +1,29 @@
+Dry-Run Merge Analysis Report:
+Total Current Students in Database: 629
+Total Students in New Excel Roster: 510
+
+Matched & Class-Updated Students (Points Retained): 495
+Brand New Students (Enrolled, starting at 0): 15
+Graduated/Left Students (To be marked as '已畢業'): 133
+
+Sample of Graduated/Left Students:
+  - Card: 20201001, Username: s201001, Last Class: 6C, Current Points: 0
+  - Card: 20201002, Username: s201002, Last Class: 6A, Current Points: 0
+  - Card: 20201003, Username: s201003, Last Class: 6B, Current Points: 0
+  - Card: 20201006, Username: s201006, Last Class: 6A, Current Points: 0
+  - Card: 20201007, Username: s201007, Last Class: 6D, Current Points: 0
+  - Card: 20201008, Username: s201008, Last Class: 6D, Current Points: 0
+  - Card: 20201009, Username: s201009, Last Class: 6A, Current Points: 0
+  - Card: 20201010, Username: s201010, Last Class: 6C, Current Points: 0
+  - Card: 20201011, Username: s201011, Last Class: 6A, Current Points: 0
+  - Card: 20201013, Username: s201013, Last Class: 6C, Current Points: 0
+  - Card: 20201015, Username: s201015, Last Class: 6D, Current Points: 0
+  - Card: 20201016, Username: s201016, Last Class: 6B, Current Points: 0
+  - Card: 20201017, Username: s201017, Last Class: 6D, Current Points: 0
+  - Card: 20201018, Username: s201018, Last Class: 6C, Current Points: 0
+  - Card: 20201019, Username: s201019, Last Class: 6C, Current Points: 0
+  - Card: 20201020, Username: s201020, Last Class: 6D, Current Points: 0
+  - Card: 20201021, Username: s201021, Last Class: 6D, Current Points: 0
+  - Card: 20201022, Username: s201022, Last Class: 6D, Current Points: 0
+  - Card: 20201023, Username: s201023, Last Class: 6B, Current Points: 0
+  - Card: 20201024, Username: s201024, Last Class: 6B, Current Points: 0

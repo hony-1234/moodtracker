@@ -9,6 +9,20 @@ import {
 import { GCCPS_STUDENTS, getStudentsByClass, StudentRecord } from '../../../data/studentsRoster';
 import { getPublicAssetUrl } from '../../../utils/assetHelper';
 import { getMoodColor, MOOD_EMOJIS } from '../../../constants/moodConstants';
+import { getDisplayDate, getUnixTime } from '../../../utils/dateHelpers';
+
+export const parseMoodScore = (val: any): number | null => {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'number') {
+    if (isNaN(val) || val <= 0) return null;
+    return val;
+  }
+  const str = String(val).trim();
+  if (!str || str.toUpperCase() === 'N/A' || str === '缺席' || str === '離校') return null;
+  const parsed = parseFloat(str);
+  if (isNaN(parsed) || parsed <= 0) return null;
+  return parsed;
+};
 
 const getMoodEmoji = (val: number): string => MOOD_EMOJIS[Math.round(val)]?.emoji || '😐';
 const getMoodLabel = (val: number): string => MOOD_EMOJIS[Math.round(val)]?.desc?.split('/')[0]?.trim() || '平穩';
@@ -59,12 +73,14 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
     reports.forEach(r => {
       const cls = (r.class || r.班別 || '').toUpperCase();
       const num = String(r.studentNumber || r.學號 || '').trim();
+      const parsedNum = parseInt(num, 10);
       const sId = (r.studentId || '').toLowerCase().trim();
       const email = (r.email || r.studentEmail || '').toLowerCase().trim();
 
-      // Index keys
+      // Index keys: support both raw student number and parsed number (e.g. 01 vs 1)
       const keys = [
-        `${cls}_${num}`,
+        cls && num ? `${cls}_${num}` : '',
+        cls && !isNaN(parsedNum) ? `${cls}_${parsedNum}` : '',
         sId,
         email
       ].filter(k => k && k !== '_');
@@ -80,17 +96,20 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
   // Aggregate stats per student
   const studentProfiles = useMemo(() => {
     return baseStudents.map(student => {
-      const clsKey = `${student.class.toUpperCase()}_${student.number}`;
+      const clsUpper = student.class.toUpperCase();
+      const numInt = parseInt(String(student.number), 10);
+      const clsKey = `${clsUpper}_${student.number}`;
+      const clsKeyInt = !isNaN(numInt) ? `${clsUpper}_${numInt}` : '';
       const sIdKey = student.studentId?.toLowerCase().trim() || '';
       const emailKey = student.email?.toLowerCase().trim() || '';
 
       const matchedReports: any[] = [];
       const seenIds = new Set<string>();
 
-      [clsKey, sIdKey, emailKey].forEach(k => {
+      [clsKey, clsKeyInt, sIdKey, emailKey].forEach(k => {
         if (k && studentReportsMap.has(k)) {
           studentReportsMap.get(k)!.forEach(r => {
-            const reportId = r.id || `${r.date}_${r.time}_${r.moodScore}`;
+            const reportId = r.id || `${r.date || r.日期}_${r.time || r.時間}_${r.moodScore ?? r.心情指數}`;
             if (!seenIds.has(reportId)) {
               seenIds.add(reportId);
               matchedReports.push(r);
@@ -99,19 +118,25 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
         }
       });
 
-      // Sort by date/time descending
+      // Sort by timestamp descending
       matchedReports.sort((a, b) => {
-        const da = new Date(`${a.date || a.日期 || ''} ${a.time || a.時間 || '00:00'}`).getTime();
-        const db = new Date(`${b.date || b.日期 || ''} ${b.time || b.時間 || '00:00'}`).getTime();
-        return db - da;
+        const da = getUnixTime(a);
+        const db = getUnixTime(b);
+        if (da && db && da !== db) return db - da;
+        const sa = new Date(`${a.date || a.日期 || ''} ${a.time || a.時間 || '00:00'}`).getTime();
+        const sb = new Date(`${b.date || b.日期 || ''} ${b.time || b.時間 || '00:00'}`).getTime();
+        return (sb || 0) - (sa || 0);
       });
 
       // Today's entry
-      const todayEntry = matchedReports.find(r => (r.date || r.日期) === todayStr);
+      const todayEntry = matchedReports.find(r => {
+        const d = getDisplayDate(r);
+        return d === todayStr || (r.date || r.日期) === todayStr;
+      });
 
       // Numeric scores for stats
       const validScores = matchedReports
-        .map(r => typeof r.moodScore === 'number' ? r.moodScore : typeof r.心情指數 === 'number' ? r.心情指數 : null)
+        .map(r => parseMoodScore(r.moodScore ?? r.心情指數))
         .filter((s): s is number => s !== null);
 
       const totalEntries = matchedReports.length;
@@ -119,9 +144,10 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
         ? (validScores.reduce((a, b) => a + b, 0) / validScores.length).toFixed(1) 
         : null;
 
+      const todayScore = todayEntry ? parseMoodScore(todayEntry.moodScore ?? todayEntry.心情指數) : null;
       const needsAttention = validScores.length > 0 && (
         parseFloat(avgScore || '10') <= 4.0 ||
-        (todayEntry && (todayEntry.moodScore <= 3 || todayEntry.心情指數 <= 3))
+        (todayScore !== null && todayScore <= 3)
       );
 
       return {
@@ -193,7 +219,7 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                     : `🏫 ${selectedClass} 班 學生檔案總覽`}
                 </h3>
                 <span className="text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-full">
-                  {isSafetyCentre ? (classFilter === 'ALL' ? '全校 572 人' : `${classFilter} 班`) : `${selectedClass} 班`}
+                  {isSafetyCentre ? (classFilter === 'ALL' ? `全校 ${GCCPS_STUDENTS.filter(s => s.class !== 'TEST').length} 人` : `${classFilter} 班`) : `${selectedClass} 班`}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-1 font-medium leading-relaxed">
@@ -248,7 +274,7 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                     : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
                 }`}
               >
-                🏫 全校總名冊 (572人)
+                🏫 全校總名冊 ({GCCPS_STUDENTS.filter(s => s.class !== 'TEST').length}人)
               </button>
 
               <div className="w-[1px] h-6 bg-slate-300 self-center mx-1" />
@@ -409,9 +435,9 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {filteredStudents.map((student) => {
             const todayScore = student.todayEntry 
-              ? (student.todayEntry.moodScore ?? student.todayEntry.心情指數) 
+              ? parseMoodScore(student.todayEntry.moodScore ?? student.todayEntry.心情指數) 
               : null;
-            const moodColor = todayScore !== null && typeof todayScore === 'number' 
+            const moodColor = todayScore !== null 
               ? getMoodColor(todayScore) 
               : '#94A3B8';
 
@@ -432,7 +458,7 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                 {/* TOP ACCENT LINE */}
                 <div 
                   className="absolute top-0 left-0 right-0 h-1.5"
-                  style={{ backgroundColor: todayScore ? moodColor : '#CBD5E1' }}
+                  style={{ backgroundColor: todayScore !== null ? moodColor : '#CBD5E1' }}
                 />
 
                 {/* STUDENT HEADER */}
@@ -470,14 +496,20 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-slate-500">今日登記：</span>
                     {student.todayEntry ? (
-                      <span 
-                        className="font-black text-xs px-2 py-0.5 rounded-lg text-white shadow-3xs flex items-center gap-1"
-                        style={{ backgroundColor: moodColor }}
-                      >
-                        <span>{getMoodEmoji(Number(todayScore))}</span>
-                        <span>{todayScore} 分</span>
-                        <span className="text-[10px] opacity-90">({getMoodLabel(Number(todayScore))})</span>
-                      </span>
+                      todayScore !== null ? (
+                        <span 
+                          className="font-black text-xs px-2 py-0.5 rounded-lg text-white shadow-3xs flex items-center gap-1"
+                          style={{ backgroundColor: moodColor }}
+                        >
+                          <span>{getMoodEmoji(todayScore)}</span>
+                          <span>{todayScore} 分</span>
+                          <span className="text-[10px] opacity-90">({getMoodLabel(todayScore)})</span>
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-bold text-slate-500 bg-slate-200 px-2 py-0.5 rounded-md">
+                          缺席 / NA
+                        </span>
+                      )
                     ) : (
                       <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
                         今日尚未登記
@@ -495,7 +527,7 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
                   <div>
                     <span>學號: </span>
-                    <strong className="text-slate-700 font-mono">{student.studentId}</strong>
+                    <strong className="text-slate-700 font-mono">{student.studentId || <span className="text-amber-600 font-sans text-[11px] font-bold">待填</span>}</strong>
                   </div>
                   <div className="flex items-center gap-2">
                     <span>
@@ -531,9 +563,9 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
               <tbody className="divide-y divide-slate-100 font-medium">
                 {filteredStudents.map((student) => {
                   const todayScore = student.todayEntry 
-                    ? (student.todayEntry.moodScore ?? student.todayEntry.心情指數) 
+                    ? parseMoodScore(student.todayEntry.moodScore ?? student.todayEntry.心情指數) 
                     : null;
-                  const moodColor = todayScore !== null && typeof todayScore === 'number' 
+                  const moodColor = todayScore !== null 
                     ? getMoodColor(todayScore) 
                     : '#94A3B8';
 
@@ -565,20 +597,26 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                         </div>
                       </td>
                       <td className="px-4 py-3 font-mono font-bold text-slate-600">
-                        {student.studentId}
+                        {student.studentId || <span className="text-amber-600 font-sans text-[11px] font-bold">待填</span>}
                       </td>
                       <td className="px-4 py-3 font-mono text-[11px] text-slate-500">
-                        {student.email}
+                        {student.email || <span className="text-amber-600 font-sans text-[11px] font-bold">待填</span>}
                       </td>
                       <td className="px-4 py-3">
                         {student.todayEntry ? (
-                          <span 
-                            className="font-black text-xs px-2.5 py-1 rounded-lg text-white shadow-3xs inline-flex items-center gap-1.5"
-                            style={{ backgroundColor: moodColor }}
-                          >
-                            <span>{getMoodEmoji(Number(todayScore))}</span>
-                            <span>{todayScore} 分</span>
-                          </span>
+                          todayScore !== null ? (
+                            <span 
+                              className="font-black text-xs px-2.5 py-1 rounded-lg text-white shadow-3xs inline-flex items-center gap-1.5"
+                              style={{ backgroundColor: moodColor }}
+                            >
+                              <span>{getMoodEmoji(todayScore)}</span>
+                              <span>{todayScore} 分</span>
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-bold text-slate-500 bg-slate-200 px-2 py-0.5 rounded">
+                              缺席 / NA
+                            </span>
+                          )
                         ) : (
                           <span className="text-[11px] font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded">
                             未填報
@@ -657,7 +695,7 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                       {activeStudent.englishName}
                     </span>
                     <div className="flex items-center gap-3 text-[11px] text-indigo-200 mt-2 font-mono">
-                      <span>學號: {activeStudent.studentId}</span>
+                      <span>學號: {activeStudent.studentId || "待校方提供"}</span>
                       <span>•</span>
                       <span>電郵: {activeStudent.email}</span>
                     </div>
@@ -685,7 +723,10 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                     <span className="text-[11px] text-amber-600 font-bold block">今日登記狀態</span>
                     <span className="text-xs font-black text-amber-900 mt-1 block">
                       {activeStudent.todayEntry 
-                        ? `已登記 (${activeStudent.todayEntry.moodScore ?? activeStudent.todayEntry.心情指數}分)` 
+                        ? (() => {
+                            const s = parseMoodScore(activeStudent.todayEntry.moodScore ?? activeStudent.todayEntry.心情指數);
+                            return s !== null ? `已登記 (${s}分)` : '已登記 (缺席/NA)';
+                          })()
                         : '今日未填報'}
                     </span>
                   </div>
@@ -721,11 +762,13 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                   ) : (
                     <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                       {activeStudent.allReports.map((entry, idx) => {
-                        const score = entry.moodScore ?? entry.心情指數;
-                        const date = entry.date || entry.日期;
+                        const rawScore = entry.moodScore ?? entry.心情指數;
+                        const score = parseMoodScore(rawScore);
+                        const displayD = getDisplayDate(entry);
+                        const date = displayD !== "INVALID_DATE" ? displayD : (entry.date || entry.日期);
                         const time = entry.time || entry.時間;
                         const comment = entry.comment || entry.有事情想向老師分享;
-                        const color = typeof score === 'number' ? getMoodColor(score) : '#94A3B8';
+                        const color = score !== null ? getMoodColor(score) : '#94A3B8';
 
                         return (
                           <div
@@ -747,7 +790,7 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                             </div>
 
                             <div className="shrink-0 text-right">
-                              {typeof score === 'number' ? (
+                              {score !== null ? (
                                 <span
                                   className="px-2.5 py-1 rounded-xl text-white font-black text-xs inline-flex items-center gap-1 shadow-3xs"
                                   style={{ backgroundColor: color }}

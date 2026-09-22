@@ -1,0 +1,4 @@
+{
+  "summary": "Script to fix the nested useEffect hook in App.tsx and restore valid hook hierarchy.",
+  "updatedAt": "2026-09-12T07:21:36.635649100Z"
+}

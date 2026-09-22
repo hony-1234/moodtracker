@@ -1,0 +1,4 @@
+{
+  "summary": "Python script to verify if any student in dummyData.js has a mismatch between their class prefix (e.g. '1' in '1A') and their year (e.g. 'P.1').",
+  "updatedAt": "2026-08-31T10:35:33.210176900Z"
+}

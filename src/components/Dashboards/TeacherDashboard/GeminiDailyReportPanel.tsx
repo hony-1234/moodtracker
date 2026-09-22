@@ -13,10 +13,10 @@ import {
   Eye, 
   EyeOff, 
   Key, 
-  Heart, 
   TrendingDown, 
   Clock, 
-  FileText 
+  FileText,
+  X
 } from 'lucide-react';
 import { 
   DailyMorningReport, 
@@ -24,7 +24,9 @@ import {
   DEFAULT_GEMINI_CONFIG, 
   GeminiConfig, 
   getActiveGeminiApiKey, 
-  buildDailyMorningReportHtml 
+  buildDailyMorningReportHtml,
+  STANDARD_SCHOOL_CLASSES,
+  getTodayLocalStr
 } from '../../../services/geminiSparkService';
 import { 
   saveDailyReportToFirestore, 
@@ -33,8 +35,12 @@ import {
   saveGeminiConfig, 
   getGeminiConfig, 
   sendGmail, 
-  refreshGmailAccessToken 
+  refreshGmailAccessToken,
+  fetchAllSchoolCompiledMoodReports,
+  ScheduledReportSlot,
+  markScheduledReportCompleted
 } from '../../../firebase/services';
+import { dispatchSparkleAlertEmail } from '../../../services/sparkleEmailService';
 
 interface GeminiDailyReportPanelProps {
   reports: any[];
@@ -55,19 +61,29 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
   const [sendingEmail, setSendingEmail] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
 
+  // Slot state: 09:00 Morning Report vs 13:00 Afternoon Report
+  const currentHour = new Date().getHours();
+  const initialSlot: ScheduledReportSlot = currentHour >= 13 ? '13:00' : '09:00';
+  const [selectedSlot, setSelectedSlot] = useState<ScheduledReportSlot>(initialSlot);
+  const [slotStatusMap, setSlotStatusMap] = useState<{ '09:00'?: DailyMorningReport; '13:00'?: DailyMorningReport }>({});
+
   // Configuration state
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [apiKey, setApiKey] = useState<string>('');
   const [showKey, setShowKey] = useState<boolean>(false);
   const [recipientsText, setRecipientsText] = useState<string>('');
   const [autoSend, setAutoSend] = useState<boolean>(true);
-  const [sendTime, setSendTime] = useState<string>('08:30');
+  const [sendTime, setSendTime] = useState<string>('09:00');
+  const [autoAfternoonSend, setAutoAfternoonSend] = useState<boolean>(true);
+  const [afternoonSendTime, setAfternoonSendTime] = useState<string>('13:00');
   const [onlySchoolDays, setOnlySchoolDays] = useState<boolean>(true);
   const [showHtmlPreview, setShowHtmlPreview] = useState<boolean>(false);
+  const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
+  const [isCompilingLive, setIsCompilingLive] = useState<boolean>(false);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getTodayLocalStr();
 
-  // Load configuration and today's existing report on mount
+  // Load configuration and both slots reports on mount
   useEffect(() => {
     const initData = async () => {
       const savedConfig = await getGeminiConfig();
@@ -75,16 +91,38 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
         setApiKey(savedConfig.apiKey || getActiveGeminiApiKey());
         setRecipientsText(Array.isArray(savedConfig.recipients) ? savedConfig.recipients.join(', ') : DEFAULT_GEMINI_CONFIG.recipients.join(', '));
         setAutoSend(savedConfig.autoMorningSend !== undefined ? savedConfig.autoMorningSend : true);
-        setSendTime(savedConfig.morningSendTime || '08:30');
+        setSendTime(savedConfig.morningSendTime || '09:00');
+        setAutoAfternoonSend(savedConfig.autoAfternoonSend !== undefined ? savedConfig.autoAfternoonSend : true);
+        setAfternoonSendTime(savedConfig.afternoonSendTime || '13:00');
         setOnlySchoolDays(savedConfig.onlySchoolDays !== undefined ? savedConfig.onlySchoolDays : true);
       } else {
         setApiKey(getActiveGeminiApiKey());
         setRecipientsText(DEFAULT_GEMINI_CONFIG.recipients.join(', '));
       }
 
-      const todayDoc = await getDailyReportFromFirestore(todayStr);
-      if (todayDoc) {
-        setCurrentReport(todayDoc as DailyMorningReport);
+      // Check both slots in parallel
+      const [doc09, doc13] = await Promise.all([
+        getDailyReportFromFirestore(todayStr, '09:00'),
+        getDailyReportFromFirestore(todayStr, '13:00')
+      ]);
+
+      const map: { '09:00'?: DailyMorningReport; '13:00'?: DailyMorningReport } = {};
+      if (doc09) map['09:00'] = doc09 as DailyMorningReport;
+      if (doc13) map['13:00'] = doc13 as DailyMorningReport;
+      setSlotStatusMap(map);
+
+      if (selectedSlot === '13:00' && map['13:00']) {
+        setCurrentReport(map['13:00']);
+      } else if (map['09:00']) {
+        setCurrentReport(map['09:00']);
+      } else if (map['13:00']) {
+        setCurrentReport(map['13:00']);
+      } else {
+        // Fallback check legacy report without slot key
+        const legacyDoc = await getDailyReportFromFirestore(todayStr);
+        if (legacyDoc) {
+          setCurrentReport(legacyDoc as DailyMorningReport);
+        }
       }
 
       const recents = await getRecentDailyReports(7);
@@ -93,6 +131,21 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
 
     initData();
   }, [todayStr]);
+
+  const handleSelectSlot = async (slot: ScheduledReportSlot) => {
+    setSelectedSlot(slot);
+    setLoading(true);
+    try {
+      const doc = await getDailyReportFromFirestore(todayStr, slot);
+      if (doc) {
+        setCurrentReport(doc as DailyMorningReport);
+      } else {
+        setCurrentReport(null);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSaveSettings = async () => {
     const recipientsList = recipientsText
@@ -105,13 +158,15 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
       modelName: 'gemini-2.5-flash',
       autoMorningSend: autoSend,
       morningSendTime: sendTime,
+      autoAfternoonSend: autoAfternoonSend,
+      afternoonSendTime: afternoonSendTime,
       onlySchoolDays: onlySchoolDays,
       recipients: recipientsList.length > 0 ? recipientsList : DEFAULT_GEMINI_CONFIG.recipients
     };
 
     const ok = await saveGeminiConfig(newConfig);
     if (ok) {
-      setStatusMessage({ text: '✅ Gemini Spark 配置與收件名單已成功儲存至雲端！', type: 'success' });
+      setStatusMessage({ text: '✅ Gemini Spark 配置與 09:00 / 13:00 排程收件名單已成功儲存至雲端！', type: 'success' });
       setTimeout(() => setStatusMessage(null), 4000);
       setShowSettings(false);
     } else {
@@ -121,46 +176,124 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
 
   const handleGenerateReport = async () => {
     setLoading(true);
-    setStatusMessage({ text: '🤖 Gemini Spark 正在進行全校情緒聚合與 4Rs 心理健康分析...', type: 'info' });
+    const slotTitle = selectedSlot === '13:00' ? '13:00 午後追蹤報告' : '09:00 晨間情報';
+    setStatusMessage({ text: `🤖 Gemini Spark 正在進行全校 23 班最新即時數據匯總與 4Rs 分析 (${slotTitle})...`, type: 'info' });
 
     try {
-      const generated = await generateDailyMorningReport(reports, todayStr);
-      setCurrentReport(generated);
-      await saveDailyReportToFirestore(generated);
+      // Direct whole-school compilation across all 23 classes
+      const compiled = await fetchAllSchoolCompiledMoodReports();
+      if (!compiled || compiled.length === 0) {
+        throw new Error('未能從雲端讀取全校學生紀錄，請檢查網絡連線或稍後再試。');
+      }
 
-      setStatusMessage({ text: `🎉 今日晨報已由 Gemini Spark 順利生成！共檢視 ${generated.totalSubmissions} 筆學生紀錄。`, type: 'success' });
+      const generated = await generateDailyMorningReport(compiled, todayStr, selectedSlot);
+      const isAlreadySent = currentReport?.status === 'sent' || slotStatusMap[selectedSlot]?.status === 'sent';
+      const toSave: DailyMorningReport = {
+        ...generated,
+        status: isAlreadySent ? 'sent' : 'generated',
+        sentAt: isAlreadySent ? (currentReport?.sentAt || slotStatusMap[selectedSlot]?.sentAt) : undefined,
+        sentTo: isAlreadySent ? (currentReport?.sentTo || slotStatusMap[selectedSlot]?.sentTo) : undefined
+      };
+      setCurrentReport(toSave);
+      await saveDailyReportToFirestore(toSave, selectedSlot);
+
+      setSlotStatusMap(prev => ({
+        ...prev,
+        [selectedSlot]: toSave
+      }));
+
+      setStatusMessage({ text: `🎉 ${slotTitle}已由 Gemini Spark 順利生成！共匯總 ${generated.totalSubmissions} 筆最新學生紀錄（未發送郵件）。`, type: 'success' });
       setTimeout(() => setStatusMessage(null), 5000);
 
       const recents = await getRecentDailyReports(7);
       setRecentReports(recents);
     } catch (err: any) {
       console.error('Report generation error:', err);
-      setStatusMessage({ text: `❌ 生成晨報時發生錯誤: ${err.message || String(err)}`, type: 'error' });
+      setStatusMessage({ text: `❌ 生成報告時發生錯誤: ${err.message || String(err)}`, type: 'error' });
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSendEmail = async () => {
-    if (!currentReport) {
-      setStatusMessage({ text: '請先生成今日晨報再進行寄發。', type: 'error' });
+  const handlePreviewReport = async (forceRefresh: boolean = false) => {
+    // If report already exists and not forcing refresh, immediately open modal
+    if (currentReport && !forceRefresh) {
+      setShowPreviewModal(true);
       return;
     }
 
+    setIsCompilingLive(true);
+    const slotTitle = selectedSlot === '13:00' ? '13:00 午後追蹤報告' : '09:00 晨間情報';
+    setStatusMessage({ text: `🔍 正在匯總全校 23 班最新學生數據並生成預覽 (${slotTitle})...`, type: 'info' });
+
+    try {
+      const compiled = await fetchAllSchoolCompiledMoodReports();
+      if (!compiled || compiled.length === 0) {
+        throw new Error('未能從雲端讀取全校學生紀錄，請檢查網絡連線或稍後再試。');
+      }
+      const generated = await generateDailyMorningReport(compiled, todayStr, selectedSlot);
+      const isAlreadySent = currentReport?.status === 'sent' || slotStatusMap[selectedSlot]?.status === 'sent';
+      const previewReport: DailyMorningReport = {
+        ...generated,
+        status: isAlreadySent ? 'sent' : 'generated',
+        sentAt: isAlreadySent ? (currentReport?.sentAt || slotStatusMap[selectedSlot]?.sentAt) : undefined,
+        sentTo: isAlreadySent ? (currentReport?.sentTo || slotStatusMap[selectedSlot]?.sentTo) : undefined
+      };
+
+      setCurrentReport(previewReport);
+      setSlotStatusMap(prev => ({ ...prev, [selectedSlot]: previewReport }));
+      await saveDailyReportToFirestore(previewReport, selectedSlot);
+      setShowPreviewModal(true);
+
+      setStatusMessage({ 
+        text: `✅ 數據匯總完成！已更新全校 ${generated.totalSubmissions} 筆最新提交至預覽（未發送郵件）。`, 
+        type: 'success' 
+      });
+      setTimeout(() => setStatusMessage(null), 5000);
+
+      const recents = await getRecentDailyReports(7);
+      setRecentReports(recents);
+    } catch (err: any) {
+      console.error('Preview report error:', err);
+      setStatusMessage({ text: `❌ 匯總預覽失敗: ${err.message || String(err)}`, type: 'error' });
+    } finally {
+      setIsCompilingLive(false);
+    }
+  };
+
+  const handleManualSendReport = async () => {
     const recipientsList = recipientsText
       .split(',')
       .map(e => e.trim())
       .filter(e => e.length > 0 && e.includes('@'));
 
     if (recipientsList.length === 0) {
-      setStatusMessage({ text: '請在設定中填寫至少一個有效的收件教職員電郵。', type: 'error' });
+      setStatusMessage({ text: '請在排程設定中填寫至少一個有效的收件教職員電郵。', type: 'error' });
+      setShowSettings(true);
       return;
     }
 
+    const slotLabel = selectedSlot === '13:00' ? '13:00 午後追蹤報告' : '09:00 晨間情報';
+    const confirmed = window.confirm(
+      `確定要立即「手動發送」全校 ${slotLabel} 嗎？\n\n系統將自動聚合全校最新學生提交數據並寄送給：\n${recipientsList.join('\n')}`
+    );
+    if (!confirmed) return;
+
     setSendingEmail(true);
-    setStatusMessage({ text: '✨ Sparkle 智能自主發信引擎正在派發高規格晨間情報...', type: 'info' });
+    setStatusMessage({ 
+      text: `🚀 正在聚合全校最新數據並派發 ${slotLabel}...`, 
+      type: 'info' 
+    });
 
     try {
+      // 1. Guarantee 100% current live data across all 23 classes
+      const compiled = await fetchAllSchoolCompiledMoodReports();
+      if (!compiled || compiled.length === 0) {
+        throw new Error('未能從雲端讀取全校學生紀錄，請檢查網絡連線或稍後再試。');
+      }
+      const generated = await generateDailyMorningReport(compiled, todayStr, selectedSlot);
+
+      // 2. Token refresh if Gmail OAuth configured
       let token = cachedAccessToken;
       if (!token && gmailCredentials?.client_id && gmailCredentials?.client_secret && gmailCredentials?.refresh_token) {
         try {
@@ -175,16 +308,19 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
         }
       }
 
-      const emailHtml = buildDailyMorningReportHtml(currentReport);
-      const subject = `[晨間情報] 天主教善導小學 — 全校心靈健康與 4Rs 每日晨報 (${currentReport.reportDate})`;
+      // 3. Build email and dispatch
+      const emailHtml = buildDailyMorningReportHtml(generated);
+      const isAfternoon = selectedSlot === '13:00';
+      const subject = isAfternoon
+        ? `[午後追蹤] 天主教善導小學 — 全校心靈健康與 4Rs 每日午後追蹤報告 (13:00 全校數據匯總) (${generated.reportDate})`
+        : `[晨間情報] 天主教善導小學 — 全校心靈健康與 4Rs 每日晨報 (09:00 全校數據匯總) (${generated.reportDate})`;
 
-      const toHeader = recipientsList.join(', ');
       const dispatchRes = await dispatchSparkleAlertEmail({
-        to: toHeader,
+        to: recipientsList.join(', '),
         subject,
         htmlBody: emailHtml,
         alertType: 'MORNING_REPORT',
-        metadata: { reportId: currentReport.reportId },
+        metadata: { reportId: generated.reportId, slot: selectedSlot },
         gmailToken: token
       });
 
@@ -192,23 +328,42 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
         throw new Error(dispatchRes.error);
       }
 
+      // 4. Update and persist sent status in daily_morning_reports
       const updatedReport: DailyMorningReport = {
-        ...currentReport,
+        ...generated,
+        reportSlot: selectedSlot,
         status: 'sent',
         sentTo: recipientsList,
         sentAt: new Date().toISOString()
       };
       setCurrentReport(updatedReport);
-      await saveDailyReportToFirestore(updatedReport);
+      await saveDailyReportToFirestore(updatedReport, selectedSlot);
+
+      // 5. Mark scheduled atomic distributed lock as completed so automated timer never re-sends a duplicate email
+      await markScheduledReportCompleted(
+        todayStr,
+        selectedSlot,
+        generated.reportId,
+        recipientsList
+      );
+
+      setSlotStatusMap(prev => ({
+        ...prev,
+        [selectedSlot]: updatedReport
+      }));
+
+      const recents = await getRecentDailyReports(7);
+      setRecentReports(recents);
 
       setStatusMessage({ 
-        text: `✉️ 每日晨報已順利發送至 ${recipientsList.length} 位重要教職員信箱！`, 
+        text: `🎉 手動發送成功！已將全校 ${generated.totalSubmissions} 位同學之最新數據匯總報告送達 ${recipientsList.length} 位重要教職員信箱！`, 
         type: 'success' 
       });
       setTimeout(() => setStatusMessage(null), 6000);
-    } catch (sendErr: any) {
-      console.error('Email dispatch error:', sendErr);
-      setStatusMessage({ text: `❌ 發送郵件失敗: ${sendErr.message || String(sendErr)}`, type: 'error' });
+      setShowPreviewModal(false);
+    } catch (err: any) {
+      console.error('Manual email dispatch error:', err);
+      setStatusMessage({ text: `❌ 手動發送報告失敗: ${err.message || String(err)}`, type: 'error' });
     } finally {
       setSendingEmail(false);
     }
@@ -226,47 +381,112 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
             </div>
             <div>
               <h2 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-                Gemini Spark 晨報與智能監控中心
+                Gemini Spark 心靈日報與智能監控中心
                 <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
                   Gemini 2.5 Flash
                 </span>
               </h2>
               <p className="text-xs text-slate-500 font-semibold mt-0.5">
-                全校 24 班每日早晨心靈健康情報聚合 • NLP 高危即時預警 • 每日清晨自動寄發校長及輔導主管
+                全校 {STANDARD_SCHOOL_CLASSES.length} 班數據匯總 • NLP 高危即時預警 • 09:00 晨間與 13:00 午後定時自動匯總寄發
               </p>
             </div>
           </div>
         </div>
 
         {/* Action Controls */}
-        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+          {/* Preview Report Button */}
+          <button
+            onClick={() => handlePreviewReport(false)}
+            disabled={isCompilingLive}
+            className="px-3.5 py-2 text-xs font-black text-indigo-700 bg-indigo-50 hover:bg-indigo-100 active:scale-95 disabled:opacity-50 border border-indigo-200 rounded-xl transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
+            title="預覽今日全校報告與郵件外觀"
+          >
+            <Eye className="w-4 h-4 text-indigo-600" />
+            <span>{isCompilingLive ? '匯總中...' : '🔍 預覽報告'}</span>
+          </button>
+
+          {/* Send Report Manually Button */}
+          <button
+            onClick={handleManualSendReport}
+            disabled={sendingEmail || isCompilingLive}
+            className="px-4 py-2 text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 rounded-xl transition-all shadow-md shadow-emerald-200 flex items-center gap-1.5 cursor-pointer"
+            title="以全校最新即時數據手動寄送報告"
+          >
+            <Send className="w-4 h-4" />
+            <span>{sendingEmail ? '發送中...' : `📧 手動發送報告 (${selectedSlot === '13:00' ? '13:00' : '09:00'})`}</span>
+          </button>
+
+          {/* Re-compile Live Data Button */}
+          <button
+            onClick={() => handlePreviewReport(true)}
+            disabled={loading || isCompilingLive}
+            className="px-3 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 disabled:opacity-50 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+            title="重新從全校 23 班獲取最新學生提交數據"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-slate-600 ${isCompilingLive ? 'animate-spin' : ''}`} />
+            <span>重新匯總</span>
+          </button>
+
+          {/* Settings Toggle */}
           <button
             onClick={() => setShowSettings(!showSettings)}
-            className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Settings className="w-4 h-4 text-slate-600" />
-            {showSettings ? '收起設定' : '系統與名單設定'}
+            <span>{showSettings ? '收起設定' : '排程與名單'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Slot Switcher: 09:00 Morning Report vs 13:00 Afternoon Report */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 p-2.5 rounded-2xl">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => handleSelectSlot('09:00')}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
+              selectedSlot === '09:00'
+                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
+                : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <span>🌅 09:00 晨間情報</span>
+            {slotStatusMap['09:00']?.status === 'sent' && (
+              <span className="text-[10px] bg-emerald-500 text-white px-2 py-0.5 rounded-full font-bold">已寄出</span>
+            )}
+            {slotStatusMap['09:00'] && slotStatusMap['09:00']?.status !== 'sent' && (
+              <span className="text-[10px] bg-indigo-400 text-white px-2 py-0.5 rounded-full font-bold">已生成</span>
+            )}
+            {!slotStatusMap['09:00'] && (
+              <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-bold">未生成</span>
+            )}
           </button>
 
           <button
-            onClick={handleGenerateReport}
-            disabled={loading}
-            className="px-4 py-2 text-xs font-black text-white bg-indigo-600 hover:bg-indigo-700 active:scale-95 disabled:opacity-50 rounded-xl transition-all shadow-md shadow-indigo-200 flex items-center gap-1.5 cursor-pointer"
+            onClick={() => handleSelectSlot('13:00')}
+            className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
+              selectedSlot === '13:00'
+                ? 'bg-teal-700 text-white shadow-md shadow-teal-100'
+                : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+            }`}
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            {loading ? 'AI 分析生成中...' : '⚡ 立即由 Gemini Spark 產生今日晨報'}
+            <span>☀️ 13:00 午後追蹤</span>
+            {slotStatusMap['13:00']?.status === 'sent' && (
+              <span className="text-[10px] bg-emerald-500 text-white px-2 py-0.5 rounded-full font-bold">已寄出</span>
+            )}
+            {slotStatusMap['13:00'] && slotStatusMap['13:00']?.status !== 'sent' && (
+              <span className="text-[10px] bg-teal-500 text-white px-2 py-0.5 rounded-full font-bold">已生成</span>
+            )}
+            {!slotStatusMap['13:00'] && (
+              <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full font-bold">未生成</span>
+            )}
           </button>
+        </div>
 
-          {currentReport && (
-            <button
-              onClick={handleSendEmail}
-              disabled={sendingEmail}
-              className="px-4 py-2 text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 rounded-xl transition-all shadow-md shadow-emerald-200 flex items-center gap-1.5 cursor-pointer"
-            >
-              <Send className="w-4 h-4" />
-              {sendingEmail ? '發送中...' : '📧 立即發送晨報給指定人員'}
-            </button>
-          )}
+        <div className="text-xs text-slate-500 font-bold flex items-center gap-2 px-2">
+          <span>🕒 自動發送時段：</span>
+          <span className="text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">09:00 晨間匯總</span>
+          <span className="text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-100">13:00 午後追蹤</span>
         </div>
       </div>
 
@@ -322,32 +542,61 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
               </p>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-3">
               <label className="text-xs font-extrabold text-slate-700 flex items-center justify-between">
-                <span>每日晨間自動發送 (Automated Daily Morning Dispatch)</span>
-                <span className="text-[10px] text-emerald-600 font-bold">每日定時觸發</span>
+                <span>每日定時自動排程發送 (09:00 晨間 & 13:00 午後)</span>
+                <span className="text-[10px] text-emerald-600 font-bold">全校 23 班全量聚合</span>
               </label>
-              <div className="flex items-center gap-3">
-                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-white px-3.5 py-2 rounded-xl border border-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={autoSend}
-                    onChange={(e) => setAutoSend(e.target.checked)}
-                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <span>啟用每日晨間自動排程發送</span>
-                </label>
-                <div className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  <input
-                    type="time"
-                    value={sendTime}
-                    onChange={(e) => setSendTime(e.target.value)}
-                    className="text-xs font-bold text-slate-800 bg-transparent border-none focus:outline-none"
-                  />
+
+              {/* Morning Dispatch Config */}
+              <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoSend}
+                      onChange={(e) => setAutoSend(e.target.checked)}
+                      className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>🌅 啟用 09:00 晨間自動排程發送</span>
+                  </label>
+                  <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+                    <Clock className="w-3.5 h-3.5 text-indigo-500" />
+                    <input
+                      type="time"
+                      value={sendTime}
+                      onChange={(e) => setSendTime(e.target.value)}
+                      className="text-xs font-bold text-slate-800 bg-transparent border-none focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2 pt-1">
+
+              {/* Afternoon Dispatch Config */}
+              <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoAfternoonSend}
+                      onChange={(e) => setAutoAfternoonSend(e.target.checked)}
+                      className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500"
+                    />
+                    <span>☀️ 啟用 13:00 午後追蹤自動排程發送</span>
+                  </label>
+                  <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+                    <Clock className="w-3.5 h-3.5 text-teal-600" />
+                    <input
+                      type="time"
+                      value={afternoonSendTime}
+                      onChange={(e) => setAfternoonSendTime(e.target.value)}
+                      className="text-xs font-bold text-slate-800 bg-transparent border-none focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 pt-0.5">
                 <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-white px-3 py-1.5 rounded-xl border border-slate-200">
                   <input
                     type="checkbox"
@@ -359,7 +608,7 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
                 </label>
               </div>
               <p className="text-[11px] text-slate-400">
-                當教職員於清晨開啟系統或後台常駐時，系統將自動比對時間與當日是否已寄發，無須手動按鈕。
+                系統配備多客戶端分散式原子鎖（Distributed Transaction Lock），在 09:00 及 13:00 整點自動匯總全校 23 班數據，嚴格限制由單一設備派發，防止重複寄信。
               </p>
             </div>
           </div>
@@ -397,168 +646,153 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
         <div className="space-y-6">
 
           {/* Quick Metrics Bar */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             <div className="bg-indigo-50/60 border border-indigo-100 rounded-2xl p-4 flex flex-col justify-between">
               <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider">全校平均幸福感</span>
               <div className="text-2xl sm:text-3xl font-black text-indigo-950 mt-1 flex items-baseline gap-1">
                 {currentReport.overallSchoolAvgMood}
-                <span className="text-xs font-bold text-indigo-500">/ 5.0 分</span>
+                <span className="text-xs font-bold text-indigo-500">/ 10.0 分</span>
               </div>
               <span className="text-[10.5px] text-indigo-600 font-semibold mt-1">
-                {currentReport.overallSchoolAvgMood >= 4.0 ? '🌟 校園整體心靈高昂陽光' : '需加強 4Rs 調適'}
+                {currentReport.overallSchoolAvgMood >= 7.5 ? '🌟 校園整體心靈高昂陽光' : '需加強 4Rs 調適'}
               </span>
             </div>
 
             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col justify-between">
-              <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">今日/近期填報總數</span>
+              <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">今日填報總數</span>
               <div className="text-2xl sm:text-3xl font-black text-slate-900 mt-1 flex items-baseline gap-1">
                 {currentReport.totalSubmissions}
                 <span className="text-xs font-bold text-slate-400">人次</span>
               </div>
-              <span className="text-[10.5px] text-slate-500 font-semibold mt-1">涵蓋 P.1 ~ P.6 跨學制班級</span>
+              <span className="text-[10.5px] text-slate-500 font-semibold mt-1">涵蓋 {STANDARD_SCHOOL_CLASSES.length} 班跨學制學生</span>
+            </div>
+
+            <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-4 flex flex-col justify-between">
+              <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                未提交班級
+              </span>
+              <div className="text-2xl sm:text-3xl font-black text-amber-950 mt-1 flex items-baseline gap-1">
+                {(currentReport.unsubmittedClasses || []).length}
+                <span className="text-xs font-bold text-amber-600">/ {STANDARD_SCHOOL_CLASSES.length} 班</span>
+              </div>
+              <span className="text-[10.5px] text-amber-700 font-bold mt-1">
+                {(currentReport.unsubmittedClasses || []).length === 0 ? '🎉 100% 全數完成' : '需班主任提醒登入'}
+              </span>
             </div>
 
             <div className="bg-rose-50/70 border border-rose-200 rounded-2xl p-4 flex flex-col justify-between">
               <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider flex items-center gap-1">
                 <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
-                🚨 紅色高危警報
+                🚨 今日嚴重個案
               </span>
               <div className="text-2xl sm:text-3xl font-black text-rose-900 mt-1 flex items-baseline gap-1">
-                {currentReport.highRiskCount}
+                {(currentReport.seriousCases ? currentReport.seriousCases.length : currentReport.highRiskCount)}
                 <span className="text-xs font-bold text-rose-500">位同學</span>
               </div>
-              <span className="text-[10.5px] text-rose-600 font-bold mt-1">需晨讀/第一小息前實體介入</span>
+              <span className="text-[10.5px] text-rose-600 font-bold mt-1">傷痛/家庭/危機即時介入</span>
             </div>
 
-            <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 flex flex-col justify-between">
-              <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1">
-                <TrendingDown className="w-3.5 h-3.5 text-amber-600" />
-                ⚠️ 連續低分關注
+            <div className="bg-orange-50/70 border border-orange-200 rounded-2xl p-4 flex flex-col justify-between">
+              <span className="text-[11px] font-bold text-orange-800 uppercase tracking-wider flex items-center gap-1">
+                <TrendingDown className="w-3.5 h-3.5 text-orange-600" />
+                ⚠️ 連續 3 天 &lt; 3分
               </span>
-              <div className="text-2xl sm:text-3xl font-black text-amber-950 mt-1 flex items-baseline gap-1">
-                {currentReport.consecutiveLowCount}
-                <span className="text-xs font-bold text-amber-600">位同學</span>
+              <div className="text-2xl sm:text-3xl font-black text-orange-950 mt-1 flex items-baseline gap-1">
+                {(currentReport.consecutiveLowStudents ? currentReport.consecutiveLowStudents.length : currentReport.consecutiveLowCount)}
+                <span className="text-xs font-bold text-orange-600">位同學</span>
               </div>
-              <span className="text-[10.5px] text-amber-700 font-bold mt-1">連續 3 天低落或情緒驟降</span>
+              <span className="text-[10.5px] text-orange-700 font-bold mt-1">僅計上課日 Streak</span>
             </div>
           </div>
 
-          {/* Gemini AI Executive Summary Box */}
-          <div className="bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 text-white rounded-2xl p-6 shadow-md space-y-4">
-            <div className="flex items-center justify-between border-b border-indigo-800/60 pb-3">
+          {/* Unsubmitted Classes Alert Banner */}
+          {(currentReport.unsubmittedClasses || []).length > 0 ? (
+            <div className="bg-amber-50/90 border-2 border-amber-300 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 bg-amber-500 text-white rounded text-[10.5px] font-black uppercase">注意</span>
+                  <h4 className="text-sm font-black text-amber-950">
+                    今日尚未提交心情登記班級（共 {(currentReport.unsubmittedClasses || []).length} 班）
+                  </h4>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {(currentReport.unsubmittedClasses || []).map(cls => (
+                    <span key={cls} className="px-3 py-1 bg-white border border-amber-300 rounded-xl text-xs font-black text-amber-900 shadow-xs">
+                      🏫 {cls} 班
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="text-xs font-bold text-amber-800 bg-amber-100 px-3 py-1.5 rounded-xl border border-amber-200">
+                  全校提交率：{(((STANDARD_SCHOOL_CLASSES.length - (currentReport.unsubmittedClasses || []).length) / STANDARD_SCHOOL_CLASSES.length) * 100).toFixed(0)}% ({STANDARD_SCHOOL_CLASSES.length}班中完成 {STANDARD_SCHOOL_CLASSES.length - (currentReport.unsubmittedClasses || []).length} 班)
+                </span>
+                <p className="text-[10.5px] text-amber-700 mt-1">請上述各班班主任提醒學生完成心靈簽到</p>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center justify-between text-emerald-900 text-xs font-bold shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle className="w-5 h-5 text-emerald-600" />
+                <span>🎉 太棒了！全校 {STANDARD_SCHOOL_CLASSES.length} 個班級（1A 至 6D）今日已 100% 全員完成心情簽到！</span>
+              </div>
+              <span className="text-[11px] bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-lg">{STANDARD_SCHOOL_CLASSES.length} / {STANDARD_SCHOOL_CLASSES.length} 班全齊</span>
+            </div>
+          )}
+
+          {/* Section 1: Serious Cases of the Day */}
+          <div className="border-2 border-rose-200 rounded-2xl overflow-hidden shadow-xs bg-white">
+            <div className="bg-rose-50 px-5 py-3.5 border-b border-rose-200 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-indigo-400 animate-pulse" />
-                <h3 className="text-sm font-extrabold text-indigo-100 tracking-wide uppercase">
-                  Gemini Spark 晨間校園宏觀總評 (Executive Briefing)
+                <ShieldAlert className="w-5 h-5 text-rose-600" />
+                <h3 className="text-sm font-black text-rose-950">
+                  🚨 第一部分：今日嚴重個案清單 (Serious Cases of the Day)
                 </h3>
               </div>
-              <span className="text-[11px] text-indigo-300 font-mono">
-                {currentReport.reportDate} • {currentReport.status === 'sent' ? '✅ 已寄發重要主管' : '待寄發'}
+              <span className="px-2.5 py-1 bg-rose-600 text-white text-[11px] font-black rounded-lg">
+                {(currentReport.seriousCases || []).length} 位同學
               </span>
             </div>
 
-            <p className="text-xs sm:text-sm text-indigo-100/90 leading-relaxed font-sans font-medium">
-              {currentReport.executiveSummary}
-            </p>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-              <div className="bg-white/5 border border-white/10 rounded-xl p-3.5">
-                <h4 className="text-xs font-bold text-cyan-300 mb-2 flex items-center gap-1.5">
-                  📌 重點觀察指標 (Key Observations)
-                </h4>
-                <ul className="space-y-1.5 text-[11.5px] text-slate-200">
-                  {currentReport.keyObservations.map((obs, idx) => (
-                    <li key={idx} className="flex items-start gap-1.5">
-                      <span className="text-cyan-400 font-bold">•</span>
-                      <span>{obs}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="bg-white/5 border border-white/10 rounded-xl p-3.5">
-                <h4 className="text-xs font-bold text-emerald-300 mb-2 flex items-center gap-1.5">
-                  🛡️ 今日輔導處置行動指引 (Action Items)
-                </h4>
-                <ul className="space-y-1.5 text-[11.5px] text-slate-200">
-                  {currentReport.priorityInterventions.map((action, idx) => (
-                    <li key={idx} className="flex items-start gap-1.5">
-                      <span className="text-emerald-400 font-bold">•</span>
-                      <span>{action}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </div>
-
-          {/* High-Risk & Consecutive Low Mood Table */}
-          <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-            <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-xs font-black text-slate-800 flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-rose-600" />
-                今日優先關懷學生清單 ({currentReport.priorityStudents.length} 位同學)
-              </h3>
-              <span className="text-[11px] text-slate-400 font-semibold">
-                依急迫性與連續低落天數智慧排序
-              </span>
-            </div>
-
-            {currentReport.priorityStudents.length === 0 ? (
-              <div className="p-8 text-center text-emerald-700 bg-emerald-50/50 text-xs font-bold">
-                🎉 太棒了！今日全校學生填報均無高危字詞，亦無連續 3 天低於 3 分之個案。
+            {(!currentReport.seriousCases || currentReport.seriousCases.length === 0) ? (
+              <div className="p-6 text-center text-emerald-700 bg-emerald-50/40 text-xs font-bold">
+                🎉 今日無觸發重大危機字眼（如喪親、自傷、嚴重創傷受傷）之個案，全校學生情緒維持平穩安全。
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="bg-slate-100 text-slate-600 font-extrabold uppercase text-[10.5px]">
+                    <tr className="bg-rose-50/70 text-rose-900 font-extrabold uppercase text-[10.5px]">
                       <th className="px-4 py-2.5">班級 / 座號</th>
                       <th className="px-4 py-2.5">學生姓名</th>
-                      <th className="px-4 py-2.5">風險等級</th>
-                      <th className="px-4 py-2.5">心情指數</th>
-                      <th className="px-4 py-2.5">觸發原因與留言</th>
-                      <th className="px-4 py-2.5">Gemini 輔導建議</th>
+                      <th className="px-4 py-2.5 text-center">今日分數</th>
+                      <th className="px-4 py-2.5">觸發危險言論與留言原文</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 font-sans">
-                    {currentReport.priorityStudents.map((st, idx) => (
-                      <tr key={idx} className={`hover:bg-slate-50/80 transition-colors ${st.urgency === 'CRITICAL' ? 'bg-rose-50/30' : ''}`}>
+                  <tbody className="divide-y divide-rose-100 font-sans">
+                    {currentReport.seriousCases.map((st, idx) => (
+                      <tr key={idx} className="hover:bg-rose-50/40 transition-colors bg-rose-50/20">
                         <td className="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">
                           {st.class} 班 ({st.studentNo}號)
                         </td>
                         <td className="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">
                           {st.chineseName}
                           {st.englishName && <span className="block text-[10px] text-slate-400 font-normal">{st.englishName}</span>}
+                          {st.studentId && <span className="block text-[9.5px] text-slate-400 font-mono">學號: {st.studentId}</span>}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          <span className={`px-2.5 py-1 rounded-md text-[10.5px] font-black ${
-                            st.urgency === 'CRITICAL' 
-                              ? 'bg-rose-100 text-rose-800 border border-rose-200' 
-                              : 'bg-amber-100 text-amber-800 border border-amber-200'
-                          }`}>
-                            {st.urgency === 'CRITICAL' ? '🚨 緊急介入' : '⚠️ 持續關注'}
+                        <td className="px-4 py-3 text-center whitespace-nowrap">
+                          <span className="px-2.5 py-1 bg-rose-600 text-white font-black rounded-lg text-xs">
+                            {st.currentMood} / 10 分
                           </span>
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          <span className="font-extrabold text-rose-600 text-sm">{st.currentMood}</span>
-                          <span className="text-[10px] text-slate-400"> / 5 分</span>
-                          {st.recentScores && st.recentScores.length > 1 && (
-                            <span className="block text-[10px] text-slate-400 mt-0.5">
-                              近期: {st.recentScores.join(' → ')}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-slate-700 max-w-xs">
-                          <div className="font-bold text-[11px] text-slate-900">{st.reason}</div>
-                          {st.studentComment && (
-                            <div className="text-[11px] text-slate-500 italic mt-0.5 bg-white p-1.5 rounded border border-slate-100">
-                              「{st.studentComment}」
+                        <td className="px-4 py-3 text-slate-700">
+                          <div className="font-bold text-[11.5px] text-rose-900">{st.reason}</div>
+                          {st.comment && (
+                            <div className="text-[11.5px] text-rose-800 font-semibold italic mt-1.5 bg-white p-2.5 rounded-lg border border-rose-200">
+                              💭 「{st.comment}」
                             </div>
                           )}
-                        </td>
-                        <td className="px-4 py-3 text-indigo-700 font-semibold text-[11px]">
-                          {st.aiSuggestedAction}
                         </td>
                       </tr>
                     ))}
@@ -568,20 +802,148 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
             )}
           </div>
 
-          {/* Morning Assembly Warm Tip */}
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex items-start gap-3.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <Heart className="w-5 h-5" />
+          {/* Section 2: Students with < 3 for 3 Consecutive School Days */}
+          <div className="border-2 border-orange-200 rounded-2xl overflow-hidden shadow-xs bg-white">
+            <div className="bg-orange-50 px-5 py-3.5 border-b border-orange-200 flex items-center justify-between">
+              <div>
+                <div className="flex items-center gap-2">
+                  <TrendingDown className="w-5 h-5 text-orange-600" />
+                  <h3 className="text-sm font-black text-orange-950">
+                    ⚠️ 第二部分：連續 3 個上課日自評低於 3 分學生 (Streak &lt; 3)
+                  </h3>
+                </div>
+                <p className="text-[10.5px] text-orange-700 mt-0.5">
+                  * 嚴格篩選心情 &lt; 3 分（1或2分）且連續3個或以上上課日（週一至週五，自動跳過週末與假日）
+                </p>
+              </div>
+              <span className="px-2.5 py-1 bg-orange-600 text-white text-[11px] font-black rounded-lg shrink-0">
+                {(currentReport.consecutiveLowStudents || []).length} 位同學
+              </span>
             </div>
-            <div className="space-y-1 min-w-0">
-              <h4 className="text-xs font-black text-amber-900 uppercase tracking-wide">
-                💡 今日早會廣播 / 班主任晨光關懷小錦囊 (4Rs & 愛德正向金句)
-              </h4>
-              <p className="text-xs text-amber-800 font-semibold italic leading-relaxed">
-                「{currentReport.morningAssemblyTip}」
-              </p>
+
+            {(!currentReport.consecutiveLowStudents || currentReport.consecutiveLowStudents.length === 0) ? (
+              <div className="p-6 text-center text-emerald-700 bg-emerald-50/40 text-xs font-bold">
+                🎉 今日全校無學生達到「連續 3 個上課日自評低於 3 分」之警報標準！目前學生情緒韌性維持良好。
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-orange-50/70 text-orange-900 font-extrabold uppercase text-[10.5px]">
+                      <th className="px-4 py-2.5">班級 / 座號</th>
+                      <th className="px-4 py-2.5">學生姓名</th>
+                      <th className="px-4 py-2.5 text-center">連續天數</th>
+                      <th className="px-4 py-2.5">歷次自評軌跡</th>
+                      <th className="px-4 py-2.5">填報日期與最新留言</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-orange-100 font-sans">
+                    {currentReport.consecutiveLowStudents.map((st, idx) => (
+                      <tr key={idx} className="hover:bg-orange-50/40 transition-colors bg-orange-50/20">
+                        <td className="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">
+                          {st.class} 班 ({st.studentNo}號)
+                        </td>
+                        <td className="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">
+                          {st.chineseName}
+                          {st.englishName && <span className="block text-[10px] text-slate-400 font-normal">{st.englishName}</span>}
+                        </td>
+                        <td className="px-4 py-3 text-center whitespace-nowrap">
+                          <span className="px-2.5 py-1 bg-orange-600 text-white font-black rounded-lg text-xs">
+                            連續 {st.streakCount} 天
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 font-bold text-orange-900 whitespace-nowrap">
+                          {st.scores.map(s => `${s}分`).join(' → ')}
+                        </td>
+                        <td className="px-4 py-3 text-[11.5px] text-slate-600">
+                          <div className="font-mono text-[10.5px] text-slate-500">{st.dates.join(', ')}</div>
+                          {st.comments && st.comments.filter(Boolean).length > 0 && (
+                            <div className="italic text-orange-950 font-semibold mt-1 bg-amber-50 p-2 rounded-lg border border-amber-200">
+                              💭 「{st.comments[st.comments.length - 1]}」
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Section 3: Score of Each Class & Submission Status (All Classes) */}
+          <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-xs bg-white">
+            <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-indigo-600" />
+                  第三部分：全校各班心情指數與填報概況 (Score of Each Class)
+                </h3>
+                <p className="text-[10.5px] text-slate-500 mt-0.5">
+                  全校 {STANDARD_SCHOOL_CLASSES.length} 班（1A 至 6D）標準化名冊填報數據統計（滿分 10.0 分）
+                </p>
+              </div>
+              <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg">
+                共 {STANDARD_SCHOOL_CLASSES.length} 班級
+              </span>
+            </div>
+
+            <div className="p-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+                {(currentReport.classStats || []).map((cs) => {
+                  const isUnsub = cs.status === 'NOT_SUBMITTED' || cs.totalSubmissions === 0;
+                  const consecutiveCount = cs.consecutiveLowCount ?? cs.lowMoodCount ?? 0;
+                  const isHighLow = consecutiveCount > 0;
+                  return (
+                    <div 
+                      key={cs.class}
+                      className={`p-3 rounded-xl border flex flex-col justify-between transition-all ${
+                        isUnsub 
+                          ? 'bg-rose-50/50 border-rose-200' 
+                          : isHighLow 
+                            ? 'bg-amber-50/40 border-amber-200' 
+                            : 'bg-slate-50/60 border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-black text-slate-900">{cs.class} 班</span>
+                        {isUnsub ? (
+                          <span className="px-1.5 py-0.5 bg-rose-100 text-rose-800 border border-rose-300 rounded text-[9.5px] font-black">
+                            尚未提交
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-300 rounded text-[9.5px] font-black">
+                            已填報
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="my-2">
+                        {isUnsub ? (
+                          <div className="text-xs text-rose-700 font-bold italic">0 人登記</div>
+                        ) : (
+                          <div className="flex items-baseline gap-1">
+                            <span className="text-lg font-black text-indigo-950">{cs.avgMood}</span>
+                            <span className="text-[10px] text-slate-400">/ 10.0 分</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between text-[10.5px] text-slate-500 pt-1 border-t border-slate-200/60">
+                        <span>人數: {cs.totalSubmissions}</span>
+                        {consecutiveCount > 0 ? (
+                          <span className="text-rose-600 font-black">連續3天低落: {consecutiveCount}人</span>
+                        ) : (
+                          <span className="text-emerald-600 font-semibold">良好</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
+
 
           {/* HTML Preview Trigger */}
           <div className="flex items-center justify-between pt-2">
@@ -590,7 +952,7 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
               className="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
             >
               <FileText className="w-4 h-4" />
-              {showHtmlPreview ? '隱藏電子郵件 HTML 預覽' : '預覽即將發送的 HTML 晨報郵件'}
+              {showHtmlPreview ? '隱藏電子郵件 HTML 預覽' : '預覽即將發送的 HTML 報告郵件'}
             </button>
             <span className="text-[11px] text-slate-400">
               報告識別號: {currentReport.reportId}
@@ -619,19 +981,37 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
             <Sparkles className="w-8 h-8 animate-pulse" />
           </div>
           <div className="max-w-md mx-auto">
-            <h3 className="text-base font-black text-slate-900">今日晨報尚未生成</h3>
+            <h3 className="text-base font-black text-slate-900">
+              今日{selectedSlot === '13:00' ? '13:00 午後追蹤報告' : '09:00 晨間情報'}尚未生成
+            </h3>
             <p className="text-xs text-slate-500 font-semibold mt-1 leading-relaxed">
-              點擊下方按鈕，由 Gemini Spark 自動調度全校 24 班最新填報數據，即時完成全校宏觀心靈健康評估、提煉高危個案並生成今日早會關愛錦囊。
+              系統將於指定時段（09:00 晨間情報與 13:00 午後追蹤）自動匯總全校 {STANDARD_SCHOOL_CLASSES.length} 班完整填報數據並由 Gemini Spark 統一生成發送。
             </p>
           </div>
-          <button
-            onClick={handleGenerateReport}
-            disabled={loading}
-            className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black rounded-xl transition-all shadow-md shadow-indigo-200 inline-flex items-center gap-2 cursor-pointer"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            {loading ? '正在分析全校心靈大數據...' : '⚡ 即刻由 Gemini Spark 產生今日晨報'}
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              onClick={() => handlePreviewReport(true)}
+              disabled={isCompilingLive}
+              className="px-5 py-2.5 text-xs font-black text-indigo-700 bg-white hover:bg-indigo-50 active:scale-95 border border-indigo-200 rounded-xl transition-all shadow-2xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <Eye className="w-4 h-4 text-indigo-600" />
+              <span>{isCompilingLive ? '正在匯總最新數據...' : '🔍 立即匯總並預覽報告'}</span>
+            </button>
+
+            <button
+              onClick={handleManualSendReport}
+              disabled={sendingEmail || isCompilingLive}
+              className="px-5 py-2.5 text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 rounded-xl transition-all shadow-md shadow-emerald-200 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <Send className="w-4 h-4" />
+              <span>{sendingEmail ? '發送中...' : '🚀 手動即時發送報告'}</span>
+            </button>
+          </div>
+
+          <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs font-bold shadow-xs">
+            <Clock className="w-4 h-4 text-indigo-600 animate-pulse" />
+            <span>定時自動排程中：每日 09:00 與 13:00 自動匯總全校數據發送</span>
+          </div>
         </div>
       )}
 
@@ -640,24 +1020,163 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
         <div className="border-t border-slate-100 pt-6">
           <h4 className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mb-3">
             <Calendar className="w-4 h-4 text-slate-400" />
-            過往晨報歷史存檔 (Past Briefings Archive)
+            過往報告歷史存檔 (Past Briefings Archive)
           </h4>
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
-            {recentReports.map((rec) => (
-              <button
-                key={rec.reportDate}
-                onClick={() => setCurrentReport(rec)}
-                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                  currentReport?.reportDate === rec.reportDate 
-                    ? 'border-indigo-500 bg-indigo-50/50 shadow-xs' 
-                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
-                }`}
-              >
-                <div className="text-[11px] font-black text-slate-800">{rec.reportDate}</div>
-                <div className="text-[10px] text-slate-500 mt-0.5">均分: {rec.overallSchoolAvgMood || '-'}</div>
-                <div className="text-[9.5px] text-rose-600 font-bold mt-0.5">高危: {rec.highRiskCount || 0} 人</div>
-              </button>
-            ))}
+            {recentReports.map((rec) => {
+              const recSlot = rec.reportSlot || '09:00';
+              const isSelected = currentReport?.reportId === rec.reportId || (currentReport?.reportDate === rec.reportDate && (currentReport?.reportSlot || '09:00') === recSlot);
+              return (
+                <button
+                  key={rec.reportId || `${rec.reportDate}_${recSlot}`}
+                  onClick={() => {
+                    setCurrentReport(rec);
+                    if (rec.reportSlot) setSelectedSlot(rec.reportSlot);
+                  }}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    isSelected 
+                      ? recSlot === '13:00'
+                        ? 'border-teal-500 bg-teal-50/60 shadow-xs'
+                        : 'border-indigo-500 bg-indigo-50/50 shadow-xs' 
+                      : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-slate-800">{rec.reportDate}</span>
+                    <span className={`text-[9px] font-bold px-1 py-0.2 rounded ${recSlot === '13:00' ? 'bg-teal-100 text-teal-800' : 'bg-indigo-100 text-indigo-800'}`}>
+                      {recSlot}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">均分: {rec.overallSchoolAvgMood || '-'}</div>
+                  <div className="text-[9.5px] text-rose-600 font-bold mt-0.5">高危: {rec.highRiskCount || 0} 人</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Full Preview Modal */}
+      {showPreviewModal && currentReport && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shadow-xs ${
+                  selectedSlot === '13:00' ? 'bg-teal-100 text-teal-700' : 'bg-indigo-100 text-indigo-700'
+                }`}>
+                  <FileText className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-black text-slate-900">
+                      📋 報告即時預覽 — {selectedSlot === '13:00' ? '13:00 午後追蹤報告' : '09:00 晨間情報'}
+                    </h3>
+                    <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${
+                      selectedSlot === '13:00' ? 'bg-teal-100 text-teal-800' : 'bg-indigo-100 text-indigo-800'
+                    }`}>
+                      {selectedSlot}
+                    </span>
+                    {currentReport.status === 'sent' && (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        已寄出
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 font-semibold mt-0.5">
+                    報告日期：{currentReport.reportDate} • 最新生成時間：{new Date(currentReport.generatedAt || Date.now()).toLocaleTimeString()} • 全校數據即時匯總
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handlePreviewReport(true)}
+                  disabled={isCompilingLive}
+                  className="px-3 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  title="重新聚合全校最新學生提交紀錄"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-slate-600 ${isCompilingLive ? 'animate-spin' : ''}`} />
+                  <span>{isCompilingLive ? '聚合中...' : '重新匯總最新數據'}</span>
+                </button>
+                <button
+                  onClick={() => setShowPreviewModal(false)}
+                  className="w-9 h-9 flex items-center justify-center rounded-xl bg-slate-200/60 hover:bg-slate-200 text-slate-600 transition-all cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Metrics Bar */}
+            <div className="px-6 py-3 bg-indigo-50/40 border-b border-indigo-100/60 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-2xs">
+                <span className="text-slate-400 font-bold block text-[11px]">👥 全校填報人次</span>
+                <span className="text-sm font-black text-slate-800">{currentReport.totalSubmissions} 人已提交</span>
+              </div>
+              <div className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-2xs">
+                <span className="text-slate-400 font-bold block text-[11px]">🌈 全校平均心情</span>
+                <span className="text-sm font-black text-indigo-700">{currentReport.overallSchoolAvgMood} / 10.0</span>
+              </div>
+              <div className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-2xs">
+                <span className="text-slate-400 font-bold block text-[11px]">🏫 班級提交狀況</span>
+                <span className="text-sm font-black text-slate-800">
+                  {STANDARD_SCHOOL_CLASSES.length - (currentReport.unsubmittedClasses?.length || 0)} / {STANDARD_SCHOOL_CLASSES.length} 班
+                </span>
+                {currentReport.unsubmittedClasses && currentReport.unsubmittedClasses.length > 0 && (
+                  <span className="text-[10px] text-amber-700 block mt-0.5 truncate" title={currentReport.unsubmittedClasses.join(', ')}>
+                    待提交: {currentReport.unsubmittedClasses.join(', ')}
+                  </span>
+                )}
+              </div>
+              <div className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-2xs">
+                <span className="text-slate-400 font-bold block text-[11px]">🚨 警報與關注</span>
+                <span className={`text-sm font-black ${currentReport.highRiskCount > 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                  高危 {currentReport.highRiskCount} 人 / 連續低落 {currentReport.consecutiveLowCount || 0} 人
+                </span>
+              </div>
+            </div>
+
+            {/* Modal Body: Rendered HTML Email Preview */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-100">
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-slate-500 font-bold text-xs flex items-center justify-between">
+                  <span>✉️ 收件人電子郵件實際收閱外觀 (HTML 渲染)：</span>
+                  <span className="text-[11px] text-slate-400 font-mono">支援 Outlook / Gmail / 智能手機</span>
+                </div>
+                <iframe
+                  title="Daily Report Full Preview"
+                  srcDoc={buildDailyMorningReportHtml(currentReport)}
+                  className="w-full h-[550px] border-none"
+                />
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-500 font-medium max-w-md truncate">
+                <span className="font-bold text-slate-700">收件對象：</span>
+                <span className="text-slate-600 font-mono text-[11px] ml-1">{recipientsText || '未設定'}</span>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  onClick={() => setShowPreviewModal(false)}
+                  className="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all cursor-pointer"
+                >
+                  關閉預覽
+                </button>
+                <button
+                  onClick={handleManualSendReport}
+                  disabled={sendingEmail || isCompilingLive}
+                  className="px-5 py-2 text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 rounded-xl transition-all shadow-md shadow-emerald-200 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>{sendingEmail ? '發送中...' : `🚀 手動發送此報告 (${selectedSlot === '13:00' ? '13:00 午後' : '09:00 晨間'})`}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

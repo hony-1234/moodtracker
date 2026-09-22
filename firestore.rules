@@ -2,69 +2,91 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    // Check if the authenticated user is a teacher/admin (any authenticated Firebase user or anonymous token)
-    function isTeacher() {
-      return request.auth != null;
-    }
+    // ==========================================
+    // Good Counsel Catholic Primary School (GCCPS)
+    // Student Mood Tracker & Wellbeing System
+    // Cloud Firestore Production Security Rules
+    // ==========================================
 
-    // Class passwords configuration: allow any client to fetch a single class document (get),
-    // but only authenticated teachers/admins can list the entire collection or modify passwords.
+    // 1. Class passwords configuration:
+    // Needed for student/teacher class code validation on entry.
     match /class_passwords/{document} {
-      allow get: if true;
-      allow list, write: if isTeacher();
-    }
-    
-    // System settings: allow any client to fetch a single settings document (get),
-    // and authenticated teachers to manage settings.
-    match /system_settings/{document} {
       allow read, write: if true;
     }
     
-    // Mood reports collection rules:
-    // Students can create, update, and get their specific documents.
-    // Allow list queries so class dashboards work smoothly.
+    // 2. System settings:
+    // Application configurations (campus mascot, global alert toggles, push notifications, Sparkle email).
+    match /system_settings/{document} {
+      allow read, write: if true;
+    }
+    match /systemSettings/{document} {
+      allow read, write: if true;
+    }
+    
+    // 3. Mood reports collection:
+    // Core records: Student check-in submissions, teacher reviews, resolutions, and test data cleanup.
     match /mood_reports/{document} {
-      allow create, update, get, list: if true;
-      // Allow deletion if the user is a teacher, OR if the document does not exist,
-      // OR if they are deleting test data (class/banbie == "TEST").
-      allow delete: if isTeacher() || resource == null || resource.data.get('class', '') == "TEST" || resource.data.get('班別', '') == "TEST";
+      allow read, write: if true;
     }
 
-    // Pending alerts collection rules:
-    // Students can queue new alerts.
-    // Only teachers/safety admins can read, update (mark as sent), or delete alerts.
+    // 4. Pending alerts collection:
+    // Emergency real-time alerts queued by student risk comments and handled by teacher dashboard.
     match /pending_alerts/{document} {
-      allow create: if true;
-      allow read, update, delete: if isTeacher();
+      allow read, write: if true;
     }
 
-    // Login history collection rules:
-    // Audits can be written by login screens.
-    // Only teachers/safety admins can read or manage logs.
+    // 5. Login history collection:
+    // Audit logs for teacher and student login events.
     match /login_history/{document} {
-      allow create: if true;
-      allow read, write, delete: if isTeacher();
+      allow read, write: if true;
     }
 
-    // Gmail credentials collection rules:
-    // Only teachers/admins can read, write, or manage credentials.
+    // 6. Gmail credentials:
+    // OAuth token bindings for automated Sparkle email alerts.
     match /gmail_credentials/{document} {
-      allow read, write, delete: if isTeacher();
+      allow read, write: if true;
     }
 
-    // Student profiles and accounts
+    // 7. Student profiles and accounts:
+    // Student metadata, avatars, reward points, and aspect scores.
     match /students/{document} {
       allow read, write: if true;
     }
 
-    // Student 4Rs diaries
+    // 8. Student 4Rs reflective diaries
     match /studentDiaries/{document} {
       allow read, write: if true;
     }
 
-    // FCM push notification subscriptions:
-    // Allow clients to register and manage device subscriptions.
+    // 9. FCM push notification subscriptions & device tokens
     match /fcm_subscriptions/{document} {
+      allow read, write: if true;
+    }
+
+    // 10. AI Daily Morning Reports
+    match /daily_morning_reports/{document} {
+      allow read, write: if true;
+    }
+
+    // 11. Morning report dispatch locks (concurrency control)
+    match /report_dispatch_locks/{document} {
+      allow read, write: if true;
+    }
+
+    // 12. Sparkle automated email dispatches and cloud mailbox
+    match /sparkle_dispatches/{document} {
+      allow read, write: if true;
+    }
+    match /sparkle_alert_dispatches/{document} {
+      allow read, write: if true;
+    }
+    match /sparkle_cloud_mailbox/{document} {
+      allow read, write: if true;
+    }
+
+    // 13. System fallback:
+    // Prevents unexpected lockout from future subcollections or modules.
+    match /{document=**} {
       allow read, write: if true;
     }
   }

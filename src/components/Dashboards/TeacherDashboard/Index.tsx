@@ -46,6 +46,7 @@ interface ReportListItem {
 }
 
 interface TeacherDashboardProps {
+  onOpenPointsSystem?: () => void;
   selectedClass: string;
   reports: any[];
   analyticsData: any;
@@ -189,7 +190,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [oauthClientId, setOauthClientId] = useState('');
   const [oauthClientSecret, setOauthClientSecret] = useState('');
   const [showOauthSettings, setShowOauthSettings] = useState(false);
-  const [comprehensiveReportStudent, setComprehensiveReportStudent] = useState<string | null>(null);
+  const [comprehensiveReportTarget, setComprehensiveReportTarget] = useState<{
+    studentNumber: string;
+    studentClass: string;
+    studentName?: string;
+  } | null>(null);
 
   // Sparkle Autonomous Email States
   const [isTestingSparkle, setIsTestingSparkle] = useState(false);
@@ -357,31 +362,34 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             </div>
           </div>
 
-          {uncompletedList.length > 0 ? (
-            <div className="bg-amber-50/70 border border-amber-200 p-4 rounded-xl space-y-3">
-              <div className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-600" />
-                <span className="text-xs font-black text-amber-800">
-                  今日未完成登記的班級：尚有 {uncompletedList.length} 個班級未同步今日數據 (P.1-P.3 可由導師快速批量代錄分數)
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {uncompletedList.map(cls => (
-                  <span 
-                    key={cls}
-                    className="bg-white border border-amber-250 text-amber-800 font-extrabold text-[11px] px-2.5 py-1 rounded-lg shadow-3xs"
-                  >
-                    ⚠️ {cls} 班
+          {(() => {
+            const displayUncompleted = uncompletedList.filter(c => c !== 'TEST' && c !== 'GCCPS');
+            return displayUncompleted.length > 0 ? (
+              <div className="bg-amber-50/70 border border-amber-200 p-4 rounded-xl space-y-3">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-600" />
+                  <span className="text-xs font-black text-amber-800">
+                    今日未完成登記的班級：尚有 {displayUncompleted.length} 個班級未同步今日數據 (P.1-P.3 可由導師快速批量代錄分數)
                   </span>
-                ))}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {displayUncompleted.map(cls => (
+                    <span 
+                      key={cls}
+                      className="bg-white border border-amber-250 text-amber-800 font-extrabold text-[11px] px-2.5 py-1 rounded-lg shadow-3xs"
+                    >
+                      ⚠️ {cls} 班
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-xl flex items-center gap-2 text-xs font-bold shadow-3xs">
-              <CheckCircle className="w-4 h-4 text-emerald-600" />
-              完美！全校 24 個學制班級今日均已順利、全員完成心情登記同步！
-            </div>
-          )}
+            ) : (
+              <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-xl flex items-center gap-2 text-xs font-bold shadow-3xs">
+                <CheckCircle className="w-4 h-4 text-emerald-600" />
+                完美！全校 23 個學制班級今日均已順利、全員完成心情登記同步！
+              </div>
+            );
+          })()}
 
         </div>
       )}
@@ -394,9 +402,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-extrabold text-slate-900 text-sm">🚨 學生敏感言論預警 ({threatCount} 筆未跟進處理)</h4>
+              <h4 className="font-extrabold text-slate-900 text-sm">🚨 學生危機言論與身心健康關注預警 ({threatCount} 筆未跟進處理)</h4>
               <p className="text-xs text-slate-600 font-semibold mt-0.5">
-                系統在最近的回應留言中，探測到嚴厲言論或安全隱患字樣。請教師儘快確認並實施約談干預。
+                系統在最近的回應留言中，探測到潛在危機、身心高度壓力或親友重大健康變故。請教師儘快確認並實施約談干預。
               </p>
             </div>
           </div>
@@ -413,39 +421,62 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         </div>
       )}
 
-      {/* CONSECUTIVE LOW MOOD WARNINGS */}
-      {consecutiveLowMoodStudents.filter(st => selectedClass === 'GCCPS' || st.class === selectedClass).length > 0 && (
-        <div className="bg-[#FEF3C7] border border-[#FCD34D] border-l-4 border-l-[#D97706] p-4 rounded-xl text-slate-800 shadow-sm font-sans">
-          <div className="flex gap-3">
-            <div className="bg-[#D97706] text-white p-2.5 rounded-xl flex items-center justify-center flex-shrink-0">
-              <AlertCircle className="w-5 h-5" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <h4 className="font-extrabold text-slate-900 text-sm">
-                ⚠️ 情緒低落預警：連續 3 天心情少於 3 分 ({consecutiveLowMoodStudents.filter(st => selectedClass === 'GCCPS' || st.class === selectedClass).length} 位同學)
-              </h4>
-              <p className="text-xs text-slate-600 font-semibold mt-0.5">
-                系統偵測到下列學生在最近 3 次心情填報中，心情指數皆低於 3 分，顯示可能存在持續的精神情緒壓力。請導師儘速進行實體關懷：
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {consecutiveLowMoodStudents.filter(st => selectedClass === 'GCCPS' || st.class === selectedClass).map((st, idx) => (
-                  <div key={idx} className="bg-white px-3 py-2 rounded-lg border border-amber-200 text-xs font-semibold shadow-xs">
-                    <span className="text-slate-800 font-bold block">
-                      {st.studentNo}號同學 {selectedClass === 'GCCPS' && `(${st.class}班)`}
-                    </span>
-                    <span className="text-[10px] text-slate-400 block mt-0.5">
-                      日期: {st.dates.join(', ')}
-                    </span>
-                    <span className="text-[10.5px] text-rose-600 font-bold block mt-1">
-                      心情指數: {st.scores.join('分 → ')}分
-                    </span>
-                  </div>
-                ))}
+      {/* CONSECUTIVE LOW MOOD WARNINGS (STRICTLY 3 CONSECUTIVE SCHOOL DAYS LOW SCORES) */}
+      {(() => {
+        const filteredAlerts = consecutiveLowMoodStudents
+          .filter(st => (selectedClass === 'GCCPS' || st.class === selectedClass) && st.type === 'consecutive_low');
+        if (filteredAlerts.length === 0) return null;
+
+        const bannerTitle = `⚠️ 連續情緒低落預警：連續 3 個上課日心情 ≤ 3 分 (${filteredAlerts.length} 位同學)`;
+
+        return (
+          <div className="bg-[#FEF3C7] border border-[#FCD34D] border-l-4 border-l-[#D97706] p-4 rounded-xl text-slate-800 shadow-sm font-sans">
+            <div className="flex gap-3">
+              <div className="bg-[#D97706] text-white p-2.5 rounded-xl flex items-center justify-center flex-shrink-0">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h4 className="font-extrabold text-slate-900 text-sm">
+                  {bannerTitle}
+                </h4>
+                <p className="text-xs text-slate-600 font-semibold mt-0.5">
+                  系統自動監測學生心理動態，針對「連續 3 個上課日情緒偏低 (≤3分)」之學生發出關懷提醒：
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2.5">
+                  {filteredAlerts.map((st, idx) => {
+                    const lastComment = st.comments && st.comments.length > 0 ? st.comments[st.comments.length - 1] : '';
+                    return (
+                      <div key={idx} className="bg-white px-3.5 py-2.5 rounded-xl border border-amber-200 text-xs shadow-xs hover:border-amber-300 transition-all">
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <span className="text-slate-800 font-bold text-xs">
+                            {st.studentNo}號同學 {selectedClass === 'GCCPS' && `(${st.class}班)`}
+                          </span>
+                          <span className="bg-amber-100 text-amber-800 text-[10px] px-1.5 py-0.5 rounded font-black flex items-center gap-0.5">
+                            ⚠️ 連續{st.streakCount || 3}天低分
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-slate-400 block">
+                          填報日期: {st.dates.join(' → ')}
+                        </span>
+                        <div className="mt-1 flex items-center gap-1.5">
+                          <span className="text-[11px] text-rose-600 font-bold">
+                            心情指數: {st.scores.join('分 → ')}分
+                          </span>
+                        </div>
+                        {lastComment && (
+                          <div className="text-[10px] text-slate-500 italic mt-0.5 max-w-[220px] truncate">
+                            💭 留言：「{lastComment}」
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Dashboard Control Buttons */}
       <div className="bg-white border border-[#E2E8F0] p-3 sm:p-4 rounded-2xl flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 font-sans">
@@ -649,7 +680,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             <DiaryHub
               selectedClass={selectedClass}
               currentUser={currentUser}
-              onOpenStudentReport={(studentNo) => setComprehensiveReportStudent(studentNo)}
+              onOpenStudentReport={(studentNo) => setComprehensiveReportTarget({ studentNumber: studentNo, studentClass: selectedClass })}
             />
           </motion.div>
         )}
@@ -666,7 +697,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               selectedClass={selectedClass}
               reports={reports}
               todayStr={todayStr}
-              onOpenStudentReport={(studentNo) => setComprehensiveReportStudent(studentNo)}
+              onOpenStudentReport={(studentNo, studentClass, studentName) => setComprehensiveReportTarget({ studentNumber: studentNo, studentClass, studentName })}
             />
           </motion.div>
         )}
@@ -717,14 +748,23 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       </AnimatePresence>
 
       {/* Comprehensive Dual-Track Student Report Modal */}
-      {comprehensiveReportStudent && (
+      {comprehensiveReportTarget && (
         <DualTrackStudentReportModal
-          visible={!!comprehensiveReportStudent}
-          onClose={() => setComprehensiveReportStudent(null)}
-          studentNumber={comprehensiveReportStudent}
-          studentClass={selectedClass === 'GCCPS' ? comprehensiveReportStudent.substring(0, 2) : selectedClass}
-          studentName={`學生 (${comprehensiveReportStudent})`}
-          dailyMoodLogs={reports.filter((r) => String(r.studentNumber || r.學號 || '').includes(comprehensiveReportStudent))}
+          visible={!!comprehensiveReportTarget}
+          onClose={() => setComprehensiveReportTarget(null)}
+          studentNumber={comprehensiveReportTarget.studentNumber}
+          studentClass={comprehensiveReportTarget.studentClass}
+          studentName={comprehensiveReportTarget.studentName || `學生 (${comprehensiveReportTarget.studentNumber})`}
+          dailyMoodLogs={reports.filter((r) => {
+            const cls = (r.class || r.班別 || '').toUpperCase();
+            const num = String(r.studentNumber || r.學號 || '').trim();
+            const targetCls = comprehensiveReportTarget.studentClass.toUpperCase();
+            const targetNum = String(comprehensiveReportTarget.studentNumber).trim();
+            return (
+              (cls === targetCls || !targetCls) &&
+              (num === targetNum || parseInt(num, 10) === parseInt(targetNum, 10))
+            );
+          })}
         />
       )}
     </motion.div>

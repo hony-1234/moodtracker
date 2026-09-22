@@ -1,0 +1,4 @@
+{
+  "summary":  "A replacement script that safely replaces '能量星' with '積點' across HTML, JS, and CSS files, writing results to a text log to bypass terminal encoding issues.",
+  "updatedAt":  "2026-08-19T06:17:25.219360600Z"
+}

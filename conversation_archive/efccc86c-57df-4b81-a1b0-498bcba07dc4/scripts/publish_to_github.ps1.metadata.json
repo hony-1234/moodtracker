@@ -1,0 +1,4 @@
+{
+  "summary": "A PowerShell deployment script that leverages the local GitHub CLI to create a repository and upload all project files via the GitHub Contents API, without requiring a local Git installation.",
+  "updatedAt": "2026-08-31T12:36:35.863609300Z"
+}
