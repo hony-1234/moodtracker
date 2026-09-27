@@ -79,7 +79,7 @@ export default function ClassroomBookExperience({
 }: ClassroomBookExperienceProps) {
   const [cartoonTab, setCartoonTab] = useState<CartoonExperienceTab>('MOOD');
   const [phase, setPhase] = useState<AnimationPhase>(
-    studentSuccessMessage ? 'STAMPING' : 'BOOK_APPEARING'
+    studentSuccessMessage ? 'STAMPING' : 'RECORDING'
   );
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [selectedWeather, setSelectedWeather] = useState<'SUNNY' | 'CLOUDY' | 'RAINY' | 'RAINBOW'>('SUNNY');
@@ -204,8 +204,7 @@ export default function ClassroomBookExperience({
       return;
     }
 
-    playSound('book_thud');
-    // Remain at BOOK_APPEARING so the student clicks to open the book!
+    playSound('page_turn');
   }, []);
 
   useEffect(() => {
@@ -260,7 +259,6 @@ export default function ClassroomBookExperience({
     { label: '⚽ 操場玩得好開心', desc: '課外運動' },
     { label: '🍱 午餐美味大滿足', desc: '生活感恩' },
     { label: '🎨 視藝手作好有成就', desc: '美勞創作' },
-    { label: '😴 今天感覺有些疲倦', desc: '需要休息' },
     { label: '💭 心裡有事想告訴老師', desc: '悄悄話' },
   ];
 
@@ -324,12 +322,12 @@ export default function ClassroomBookExperience({
               <button
                 type="button"
                 onClick={onReturnToMap}
-                className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-black text-xs sm:text-sm shadow-xs border border-amber-300 active:scale-95 transition-all cursor-pointer group shrink-0"
+                className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-2xl bg-gradient-to-r from-amber-200 via-amber-300 to-amber-400 hover:from-amber-300 hover:to-amber-500 text-amber-950 font-black text-xs sm:text-sm shadow-md border-2 border-amber-400/90 active:scale-95 transition-all cursor-pointer group shrink-0"
                 title="返回校園探索地圖"
               >
                 <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5] group-hover:-translate-x-0.5 transition-transform" />
-                <span className="hidden xs:inline">返回校園地圖</span>
-                <span className="xs:hidden">返回地圖</span>
+                <span className="hidden xs:inline">🗺️ 返回校園地圖</span>
+                <span className="xs:hidden">🗺️ 返回地圖</span>
               </button>
             )}
 

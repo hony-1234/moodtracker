@@ -10,7 +10,7 @@ import { StudentCardSystemModal } from '../Common/StudentCardSystemModal';
 import { auth } from '../../firebase/config';
 import { findStudentByCardId, findStudentByBarcode, findStudentByClassAndNumber } from '../../data/studentsRoster';
 import { pointsDbService } from '../PointsRewardSystem/data/pointsDbService';
-import { buildStudentUnifiedAccount, setStoredUnifiedAccount } from '../../utils/unifiedAccount';
+import { buildStudentUnifiedAccount, setStoredUnifiedAccount, getStoredUnifiedAccount } from '../../utils/unifiedAccount';
 
 interface CartoonSceneLandingProps {
   setViewState: (view: 'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH' | 'POINTS_REWARD_SYSTEM') => void;
@@ -166,13 +166,13 @@ export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
 
             localStorage.setItem('student_token_session', JSON.stringify({ 
               cls: student.class, 
-              view: 'STUDENT_LOGIN', 
+              view: 'STUDENT_DASHBOARD', 
               studentNo: String(student.number),
               email: student.email || ''
             }));
 
-            // Direct smooth navigation to the School Map!
-            setViewState('STUDENT_LOGIN');
+            // Direct smooth navigation to 今日心情日記!
+            setViewState('STUDENT_DASHBOARD');
           }
         }
       } else if (e.key.length === 1) {
@@ -264,7 +264,13 @@ export const CartoonSceneLanding: React.FC<CartoonSceneLandingProps> = ({
     playSoundEffect('student');
     setEnteringRole('STUDENT');
     setTimeout(() => {
-      setViewState('STUDENT_LOGIN');
+      const currentUser = auth.currentUser;
+      const stored = getStoredUnifiedAccount();
+      if (currentUser || (stored && stored.role === 'student')) {
+        setViewState('STUDENT_DASHBOARD');
+      } else {
+        setViewState('STUDENT_LOGIN');
+      }
     }, 550);
   };
 

@@ -2,10 +2,10 @@ export const normalizeText = (text: string) => text.toLowerCase().replace(/\s+/g
 
 export const redRules = [
   // 1. Standalone Explicit Crisis Actions / Self-Harm / Suicide Methods
-  /(自殺|自杀|跳樓|跳楼|跳軌|跳轨|割腕|鎅手|割手|割脈|上吊|吊頸|吊颈|自殘|自残|燒炭|烧炭|自焚|跳河|跳橋|跳桥|跳火車|尋死|寻死|吞藥|吞药|安眠藥|安眠药)/,
-  /(想消失|好想消失|人間蒸發|人間蒸发|徹底消失|永遠消失|消失喺呢個世界|消失喺世上|消失在這世界|離開這世界|離開世界|離開人世|不想存在)/,
-  /(死咗佢算|死左佢算|死左算|死了算了|死了就好|死咗更好|早死早著|早死早着)/,
-  /\b(kill myself|kill my self|commit suicide|end my life|take my own life|hang myself|overdose)\b/i,
+  /(自殺|自杀|跳樓|跳楼|跳軌|跳轨|割腕|鎅手|界手|𠝹手|劃手|割手|割脈|改花刀|自殘放血|抓傷自己|放血|上吊|吊頸|吊颈|自殘|自残|燒炭|烧炭|自焚|跳河|跳橋|跳桥|跳火車|尋死|寻死|吞藥|吞药|安眠藥|安眠药|吞成樽|食成樽|食過量藥物|\bOD\b|overdose)/i,
+  /(想消失|好想消失|人間蒸發|人間蒸发|徹底消失|永遠消失|消失喺呢個世界|消失喺世上|消失在這世界|離開這世界|離開世界|離開人世|不想存在|唔想做人|做人無意義|做人冇意義|做人無意思|不想活了|活着沒意思|活著沒意思|好想上岸|想解脫|想去另一個世界|去遠方|終點站|世界清空|去天國|再見世界|希望下輩子|下輩子做|下世做|下世不想做人)/,
+  /(死咗佢算|死左佢算|死左算|死了算了|死了就好|死咗更好|早死早著|早死早着|好想跳下去|由天台跳|好想衝落去|衝落馬路|衝出馬路|被車撞死)/,
+  /\b(kms|kill myself|kill my self|commit suicide|end my life|end it all|take my own life|hang myself|overdose|slit wrist|cut myself|cutting myself|wanna die|want to die)\b/i,
   /better off dead/i,
   /\b(suicide|suicidal)\b/i,
 
@@ -49,7 +49,7 @@ export const familyCrisisRules = [
   /\b(in\s+(the\s+)?hospital|hospitalized|rushed\s+to\s+hospital|admitted\s+to\s+hospital|in\s+ICU|emergency\s+room|undergoing\s+surgery)\b/i,
   
   // Relatives + hospitalization / emergency / surgery (Chinese)
-  /(爺爺|爷爷|公公|婆婆|嫲嫲|外公|外婆|阿爺|阿爷|阿公|阿婆|阿嫲|爸爸|媽媽|妈妈|父親|母亲|母親|阿爸|阿媽|阿妈|阿哥|哥哥|細佬|弟弟|家姐|姐姐|細妹|妹妹|叔叔|伯父|舅父|阿姨|姑姐|屋企人|家人|親人).*(醫院|医院|急症|留醫|住院|入院|白車|救護車|icu|手術|搶救|急救|病重|病危|重病|昏迷|過身|過世|去世|離世|走咗|走左)/i,
+  /(爺爺|爷爷|公公|婆婆|嫲嫲|外公|外婆|阿爺|阿爷|阿公|阿婆|阿嫲|爸爸|媽媽|妈妈|父親|母亲|母親|阿爸|阿媽|阿妈|阿哥|哥哥|細佬|弟弟|家姐|姐姐|細妹|妹妹|叔叔|伯父|舅父|阿姨|姑姐|屋企人|家人|親人).*(醫院|医院|急症|留醫|住院|入院|白車|救護車|icu|手術|搶救|急救|病重|病危|重病|昏迷|過身|過世|去世|離世|走咗|走左|死了|死咗|病逝)/i,
   /(入院|住院|入咗醫院|入左醫院|住緊院|在醫院|在医院|喺醫院|喺医院|留醫|入急症室|入咗急症|送咗去醫院|送入醫院|叫白車|救護車送院|入ICU|進ICU|進了ICU|做手術|做緊手術|要做手術|動手術|搶救|急救)/,
   
   // Severe / Terminal Illness
@@ -58,13 +58,14 @@ export const familyCrisisRules = [
 
   // Bereavement / Funeral / Death of Loved One
   /(過身|過世|去世|離世|喪禮|出殯|做白事|告別式|設靈|過咗身|過左身|走咗|走左).*(親人|屋企人|爺爺|公公|婆婆|嫲嫲|爸爸|媽媽|父親|母親|阿哥|家姐|細佬|細妹|親友|寵物|狗狗|貓貓)?/,
-  /(爺爺|爷爷|公公|婆婆|嫲嫲|外公|外婆|阿爺|阿爷|阿公|阿婆|阿嫲|爸爸|媽媽|妈妈|父親|母亲|母親|親人|屋企人|寵物|狗|貓).*(過身|過世|去世|離世|走咗|走左|唔喺度|不在了|死咗|死了)/,
+  /(爺爺|爷爷|公公|婆婆|嫲嫲|外公|外婆|阿爺|阿爷|阿公|阿婆|阿嫲|爸爸|媽媽|妈妈|父親|母亲|母親|親人|屋企人|家人|寵物|狗|貓).*(過身|過世|去世|離世|走咗|走左|唔喺度|不在了|死咗|死了|病逝|因病去世)/,
   /(喪親|痛失親人|痛失家人)/,
   /\b(passed away|loss of my|funeral|mourning)\b/i,
 
   // Domestic Crisis / Severe Family Distress
-  /\b(parents\s+(are\s+)?(divorcing|fighting|arguing|getting\s+divorced|split\s+up|splitting\s+up)|family\s+fighting|family\s+crisis)\b/i,
-  /(父母|爸爸媽媽|爸媽|屋企人|家人).*(離婚|分居|吵架|大吵|嘈交|鬧交|家暴|出事|變故)/
+  /\b(parents\s+(are\s+)?(divorcing|fighting|arguing|getting\s+divorced|split\s+up|splitting\s+up)|family\s+fighting|family\s+crisis|kicked\s+out\s+of\s+(home|house)|run\s+away\s+from\s+home)\b/i,
+  /(父母|爸爸媽媽|爸媽|阿爸阿媽|阿爸|阿媽|屋企人|家人).*(離婚|分居|吵架|大吵|嘈交|鬧交|家暴|出事|變故|掟野|摔東西|打交報警)/,
+  /(被父母打|俾阿媽打|俾阿爸打|被爸爸打|被媽媽打|藤條|衣架打|藤條燜豬肉|趕我出家門|趕我出屋企|鎖喺門外|鎖在門外|唔俾我入屋|不讓我進家門|離家出走|想離家出走|唔要我|送我走|無人要我|說我是累贅)/
 ];
 
 // Stress Negation Pattern (e.g. 冇壓力, 壓力不大, no stress)
@@ -89,8 +90,25 @@ export const mentalHealthRules = [
   
   // 6. High Stress / Pressure (Chinese existing)
   /(好大壓力|好大压力|壓力好大|压力好大|壓力太大|压力太大|好大stress|好stress|stress好大|好壓抑|好压抑|極度壓力|极度压力|超大壓力|超大压力|超有壓力|巨大壓力|巨大压力|不堪重負|不堪重负|壓力重重|压力重重|喘唔過氣|喘不過氣|透唔到氣|透不过气|壓到透唔到氣|壓得喘不過氣)/,
+
+  // 7. Academic, Dictation, Disciplinary & Assessment Stress
+  /(默書|dict|dictation|默寫|溫默書|怕默書|不想溫默書|不想默書|怕dict|要dict|聽日dict|今日dict|明天就dict|明天要默書|今日英文默書|英文默書|中文默書|考默書|呈分試|考呈分試|不想考呈分試|溫書溫到|溫唔切|溫唔入腦|考唔好|考試好驚|好緊張|10分緊張|好緊張呀|十分緊張|緊張到|預備默書|見家長|被見家長|召見家長|驚見家長|罰企|罰企成堂|罰抄|罰留堂|留堂|放學留堂|留堂做功課|記缺點|記大過|記小過|記黑點|記名|照肺|被照肺|被主任鬧|踢出校|留班|好驚留班|留級|沒收手機|沒收手冊|收左我部電話|肥佬|不及格|唔合格|(?<!\d)0分|零分|食蛋|捧蛋|跌band|落band|驚入band 3|派唔到好中學|操卷|做卷|考衰咗|考爛咗|搞砸咗|腦閉塞|唔敢俾家長睇|唔敢俾阿媽簽名|家長簽名|對唔住父母|改分數)/i,
+  /\b(afraid of dictation|scared of dictation|nervous about dictation|dictation stress|test stress|afraid of exam|detention|failed test|failed exam|fail exam|fail dictation|grounded|scolded by teacher|academic burnout)\b/i,
+
+  // 8. Schedule & Homework & Tutoring Overload
+  /(好多功課|很多功課|好多工課|做唔切功課|欠功課|欠帶功課|忘記帶手冊|忘記帶功課|補習好忙|唔想補習|不想補習|去補習|要補習|補課|我唔想補課|不想補課|要補課|托管|學琴|冇得瞓|唔夠時間|趕唔切|趕功課|時間唔夠)/i,
+  /\b(too much homework|forget to do homework|learning centre|cram school|exhausting schedule)\b/i,
+
+  // 9. Youth Emo, Despair & Existential Burnout
+  /(好emo|超級emo|超emo|突然emo|放負|負能量爆棚|好灰|灰到爆|灰到盡頭|灰爆|破防|徹底破防|精神內耗|內耗|厭世|好厭世|厭世臉|擺爛|躺平|人生好難|活著好累|做人好累|做人好難|生無可戀)/i,
+  /(爆掣|爆g|short咗|個腦hang咗|個腦爆咗|hang機|癲咗|就快癲|精神錯亂|想自閉|自閉|摺埋|想摺埋|匿喺房|不想面對|想逃避)/i,
+  /\b(mental boom|burnt out|burnout|feeling numb|existential dread|can't function|drowning in sadness)\b/i,
+
+  // 10. Fatigue & Sleep Deprivation
+  /(眼瞓|眼訓|好眼瞓|好眼訓|唔夠瞓|未瞓夠|冇瞓|沒有睡好|沒有睡飽|好困|很困|很累|我好累|好疲憊)/i,
+  /\b(so tired|sleepy|feel exhausted|haven't slept|not enough sleep|very tired)\b/i,
   
-  // 7. Breakdown / Cannot endure (Cantonese & Chinese)
+  // 11. Breakdown / Cannot endure (Cantonese & Chinese)
   /(爆煲|就黎爆煲|就快爆煲|快要爆煲|就嚟爆煲|崩潰|崩溃|快崩潰|快崩溃|快要崩潰|就快崩潰|崩潰了|崩溃了|情緒崩潰|情绪崩溃|頂唔順|頂唔住|頂唔緊|頂不住|撑唔住|撐唔住|撐唔到|撑唔到|撐唔落去|撑不下去|撐不住|撑不住|受唔住|受不了|受不了了|承受唔到|承受不住|快瘋了|快癲|就快癲|就黎癲|好辛苦|真係好辛苦|太辛苦了)/,
   /\b(mental breakdown|breakdown|breaking down|having a breakdown|can't take it anymore|cannot take it anymore|can't take this anymore)\b/i,
 
@@ -122,13 +140,13 @@ export const yellowRules = [
   /\b(nt|sb)\b/i,
   /(f[u*@#!]+c?[k*@#!]+|sh[i1*@#!]+t|b[i1*@#!]+tch|c[u*@#!]+nt|a\$\$hole|asshole|bastard|motherfucker|stfu|bullshit|garbage|idiot|retard|slut|whore|dick|cock|pussy|dumbass|douchebag|jackass|wanker|twat|prick|faggot|crap|damn|dammit|piss off|screw you|bollocks|bugger|tosser|minger|skank|bimbo|twink|n[i1*@!]+g{2,}[a-z]*)/i,
   
-  /(垃圾學校|垃圾学校|討厭學校|讨厌学校|恨學校|恨学校|炸學校|炸school)/,
-
-  // Bullying / Harassment / Extortion / Abuse
-  /(欺凌|杯葛|排擠|排挤|孤立|被玩|欺負|欺负|針對|针对|笑我|取笑我|起底)/,
+  // Bullying / Harassment / Extortion / Abuse / Social Rejection & Cyberbullying
+  /(欺凌|杯葛|排擠|排挤|孤立|被玩|玩謝|俾人玩|被整|欺負|欺负|針對|针对|笑我|取笑我|俾人笑|比人笑|俾同學笑|俾人指住笑|成班笑我|玩鳩我|笑鳩我|起底|人肉搜索|拉黑|被拉黑|封鎖|被封鎖|闺蜜|閨蜜|同桌荒謬|玩遊戲.*輸了)/,
+  /(開名|公審|放上網|放上ig|放上threads|ig story公審|threads爆料|小圈子|被小圈子|踢出群|踢出grp|踢出group|del friend|unfriend|block我)/i,
   /(打我|揍我|家暴|虐待|虐打|被父母打|被同學打|被同學圍|非禮|性侵|性騷擾|強姦|强奸|摸我|偷拍|勒索|搶錢|收陀地)/,
-  /(厕所里打|放學打|放学打|捉弄|恶作剧|惡作劇|搶我野|丟我書包|撕我簿)/,
-  /(bullied|bully|bullying|make fun of me|laugh at me|ganging up on me|extort|harass)/i,
+  /(厕所里打|放學打|放学打|捉弄|捉弄我|整蠱|整蠱我|惡作劇|搶我野|丟我書包|撕我簿|整爛我野|整污糟我|藏我鞋|藏我水樽)/,
+  /(講我壞話|背後唱我|背後話我|造謠|生事|屈我|冤枉我|無辜被鬧|冇人想同我一組|無人想同我一組|落單)/,
+  /\b(bullied|bully|bullying|make fun of me|laugh at me|ganging up on me|extort|harass|blocked me|cyberbully|cyberbullying|doxxed|doxing|spread rumors|talk behind my back|left out|excluded me|kicked out of the group)\b/i,
   
   // Emojis mapping to yellow level
   /(🖕|🤬|💩|🤮)/
@@ -169,6 +187,11 @@ export const analyzeTextNlp = (text: string): NlpAnalysisResult => {
   }
 
   const normalized = normalizeText(text);
+
+  // CRITICAL USER DIRECTIVE: Exclude the canned comment "今天感覺有些疲倦" from detection
+  if (/^(😴\s*)?今天感覺有些疲倦(\s*😴)?[\s,.，。~！!x0-9zZ]*$/i.test(normalized.trim())) {
+    return { level: 'none', category: 'general' };
+  }
 
   // 1. Check RED rules (immediate crisis)
   for (const rule of redRules) {

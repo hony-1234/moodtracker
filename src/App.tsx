@@ -53,7 +53,7 @@ import { analyzeTextNlp, getWarningLevel, getWarningWeight } from './utils/sensi
 import { detectConsecutiveLowMood, checkSingleStudentAlert } from './utils/consecutiveDetection';
 import { generateDailyMorningReport, buildDailyMorningReportHtml, getTodayLocalStr } from './services/geminiSparkService';
 import { dispatchSparkleAlertEmail } from './services/sparkleEmailService';
-import { sha256 } from './utils/passwordHashing';
+import { sha256, verifyClassTeacherPassword } from './utils/passwordHashing';
 import { preloadAllAssetsWithProgress } from './utils/assetPreloader';
 import {
   UnifiedAccount,
@@ -95,6 +95,8 @@ const processingAlertIds = new Set<string>();
 export default function App() {
   // --- LAYOUT VIEWS ---
   const [viewState, setViewState] = useState<'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH' | 'POINTS_REWARD_SYSTEM'>('LANDING');
+  // Tracks whether student explicitly clicked "Back to Map" from 今日心情日記 to explore the campus map
+  const [isExploringSchoolMap, setIsExploringSchoolMap] = useState(false);
 
   // --- INITIAL BOOT & ASSET PRELOADING STATES ---
   const [isInitialBootLoading, setIsInitialBootLoading] = useState(true);
@@ -312,6 +314,10 @@ export default function App() {
         const { cls, view } = JSON.parse(savedTeacher);
         if (cls) setSelectedClass(cls);
         if (view) setViewState(view);
+        if (cls && cls !== 'GCCPS') {
+          setActiveTab('REPORTS');
+          setSelectedDate(formatDateObj(new Date()));
+        }
       } catch (err) {}
     } else {
       const savedStudent = localStorage.getItem('student_token_session');
@@ -320,9 +326,8 @@ export default function App() {
           const { cls, view, studentNo } = JSON.parse(savedStudent);
           if (cls) setSelectedClass(cls);
           if (studentNo) setActiveStudentNumber(studentNo);
-          if (view) {
-            setViewState(view);
-          } else if (cls) {
+          // Student sessions always lead directly to 今日心情日記
+          if (cls || view) {
             setViewState('STUDENT_DASHBOARD');
           }
         } catch (err) {}
@@ -798,9 +803,20 @@ export default function App() {
 
   const reportsRef = useRef<any[]>(reports);
   reportsRef.current = reports;
-  const isScheduledDispatchingRef = useRef(false);
 
-  // Automated Report Auto-Dispatch Check (09:00 Morning & 13:00 Afternoon)
+  const batchScoresRef = useRef(batchScores);
+  batchScoresRef.current = batchScores;
+
+  const selectedClassRef = useRef(selectedClass);
+  selectedClassRef.current = selectedClass;
+
+  const inFlightStudentDocPromiseRef = useRef<Record<string, Promise<string>>>({});
+  const commentDebounceTimersRef = useRef<Record<string, NodeJS.Timeout>>({});
+  // [TEMPORARILY REMOVED] Automated Report Auto-Dispatch Check (09:00 Morning & 13:00 Afternoon)
+  // Per user request: "temporarily remove auto email report function, it is not working as intended"
+  // Manual dispatch via "📧 手動發送報告" remains fully functional.
+  /*
+  const isScheduledDispatchingRef = useRef(false);
   useEffect(() => {
     let timer: any = null;
     const checkScheduledDispatch = async () => {
@@ -933,6 +949,7 @@ export default function App() {
       clearInterval(timer);
     };
   }, [gmailCredentials, alertEmails]);
+  */
 
   const handleSaveAlertSettings = async () => {
     setLoading(true);
@@ -1177,43 +1194,10 @@ export default function App() {
     }
     setLoading(true);
     try {
-      const docRef = doc(db, "class_passwords", selectedClass);
-      const docSnap = await getDoc(docRef);
-      const data = docSnap.exists() ? docSnap.data() : null;
-      const defaultPass = getDefaultPass(selectedClass);
-      const correctPass = (data && typeof data.password === 'string' && data.password.trim() !== '') ? data.password.trim() : defaultPass;
-
-      let isTeacherVerified = false;
-      const inputPass = loginPassword.trim();
-
-      if (correctPass.startsWith('sha256:')) {
-        const inputHash = await sha256(inputPass);
-        const inputHashLower = await sha256(inputPass.toLowerCase());
-        if (`sha256:${inputHash}` === correctPass || `sha256:${inputHashLower}` === correctPass) {
-          isTeacherVerified = true;
-        }
-      } else {
-        if (inputPass.toLowerCase() === correctPass.toLowerCase()) {
-          isTeacherVerified = true;
-        }
-      }
-
-      // Default password fallback (e.g. 4a -> 4a4a)
-      if (!isTeacherVerified && inputPass.toLowerCase() === defaultPass.toLowerCase()) {
-        isTeacherVerified = true;
-      }
-
-      // Fallbacks for GCCPS and TEST
-      if (!isTeacherVerified && selectedClass === 'GCCPS' && (inputPass.toLowerCase() === 'gccpsgccps' || inputPass.toLowerCase() === 'gccps')) {
-        isTeacherVerified = true;
-      }
-      if (!isTeacherVerified && selectedClass === 'TEST' && (inputPass.toLowerCase() === 'testtest' || inputPass.toLowerCase() === 'test')) {
-        isTeacherVerified = true;
-      }
-
-      if (!isTeacherVerified) {
+      const verifyResult = await verifyClassTeacherPassword(selectedClass, loginPassword, db);
+      if (!verifyResult.success) {
         setLoading(false);
-        alert("密碼不正確，請重試。若忘記密碼請聯絡系統管理員。");
+        alert(verifyResult.error || "密碼不正確，請重試。若忘記密碼請聯絡系統管理員。");
         return;
       }
 
@@ -1234,6 +1218,10 @@ export default function App() {
 
       setLoginPassword('');
       setViewState('TEACHER_DASHBOARD');
+      if (selectedClass !== 'GCCPS') {
+        setActiveTab('REPORTS');
+        setSelectedDate(formatDateObj(new Date()));
+      }
       if (rememberMe) {
         localStorage.setItem('teacher_token_session', JSON.stringify({ cls: selectedClass, view: 'TEACHER_DASHBOARD' }));
       } else {
@@ -1257,7 +1245,7 @@ export default function App() {
     }
   };
 
-  const handleStudentLoginSubmit = async (e?: FormEvent, overrideClass?: string, overrideStudentNo?: string) => {
+  const handleStudentLoginSubmit = async (e?: FormEvent, overrideClass?: string, overrideStudentNo?: string, overridePassword?: string) => {
     if (e && e.preventDefault) e.preventDefault();
     const effectiveClass = overrideClass || selectedClass;
     if (!effectiveClass) {
@@ -1273,6 +1261,14 @@ export default function App() {
 
       if (!sNo) {
         // Direct entry to Teacher Batch Insert (P.1 - P.6 single page entry)
+        if (overridePassword) {
+          const verifyResult = await verifyClassTeacherPassword(effectiveClass, overridePassword, db);
+          if (!verifyResult.success) {
+            setLoading(false);
+            alert(verifyResult.error || "密碼不正確！");
+            return;
+          }
+        }
         if (!auth.currentUser) {
           try {
             await signInAnonymously(auth);
@@ -1302,13 +1298,14 @@ export default function App() {
       } else {
         // Individual Student Mood Logging (P.1 - P.6)
         setActiveStudentNumber(sNo);
+        setIsExploringSchoolMap(false);
         setSceneTransition({
           active: true,
-          message: '正在背著書包漫步走進學生心情花園...',
+          message: '正在打開今日心情日記...',
         });
         setTimeout(() => {
           setViewState('STUDENT_DASHBOARD');
-        }, 1100);
+        }, 900);
 
         if (rememberMe) {
           localStorage.setItem('student_token_session', JSON.stringify({ 
@@ -1562,16 +1559,195 @@ export default function App() {
     }
   };
 
+  // Real-time per-score persistence to Firestore (Upload every time teacher inputs one score)
+  const saveSingleStudentBatchScore = async (
+    targetClass: string,
+    studentNo: string,
+    score: number | string,
+    comment?: string
+  ) => {
+    if (!targetClass || targetClass === 'GCCPS' || !studentNo || score === undefined || score === null || score === '' || score === 0) return;
+
+    const todayStr = formatDateObj(new Date());
+    const rosterInfo = findStudentByClassAndNumber(targetClass, studentNo);
+    const studentNameStr = rosterInfo ? `${rosterInfo.chineseName} (${rosterInfo.englishName})` : `同學`;
+    const scoreStr = String(score);
+    const commentStr = comment !== undefined ? String(comment) : (batchScoresRef.current[studentNo]?.comment || "");
+
+    try {
+      // 1. Check if ID exists in batchScoresRef
+      let existingDocId = batchScoresRef.current[studentNo]?.id;
+
+      // 2. Check if an addDoc is already in flight for this student
+      if (!existingDocId && inFlightStudentDocPromiseRef.current[studentNo]) {
+        try {
+          existingDocId = await inFlightStudentDocPromiseRef.current[studentNo];
+        } catch (e) {
+          console.error("Error awaiting in-flight doc creation:", e);
+        }
+      }
+
+      // 3. Check if today's reports array already contains a report for this student
+      if (!existingDocId) {
+        const match = reportsRef.current.find(r => 
+          (r.class === targetClass || r['班別'] === targetClass) &&
+          String(r.studentNumber || r['學號']) === String(studentNo) &&
+          getDisplayDate(r) === todayStr
+        );
+        if (match?.id) {
+          existingDocId = match.id;
+        }
+      }
+
+      if (existingDocId) {
+        await updateDoc(doc(db, "mood_reports", existingDocId), {
+          moodScore: scoreStr,
+          '心情指數': scoreStr,
+          comment: commentStr,
+          '有事情想向老師分享': commentStr,
+          studentId: rosterInfo?.studentId || "",
+          chineseName: rosterInfo?.chineseName || "",
+          englishName: rosterInfo?.englishName || "",
+          studentName: studentNameStr,
+          source: 'teacher_batch_insert',
+          timestamp: serverTimestamp()
+        });
+      } else {
+        const createPromise = (async () => {
+          const addedRef = await addDoc(collection(db, "mood_reports"), {
+            '日期': todayStr,
+            class: targetClass,
+            '班別': targetClass,
+            studentNumber: String(studentNo),
+            '學號': String(studentNo),
+            moodScore: scoreStr,
+            '心情指數': scoreStr,
+            comment: commentStr,
+            '有事情想向老師分享': commentStr,
+            studentId: rosterInfo?.studentId || "",
+            chineseName: rosterInfo?.chineseName || "",
+            englishName: rosterInfo?.englishName || "",
+            studentName: studentNameStr,
+            source: 'teacher_batch_insert',
+            timestamp: serverTimestamp(),
+            status: "Resolved"
+          });
+          return addedRef.id;
+        })();
+
+        inFlightStudentDocPromiseRef.current[studentNo] = createPromise;
+        existingDocId = await createPromise;
+        delete inFlightStudentDocPromiseRef.current[studentNo];
+
+        setBatchScores(prev => ({
+          ...prev,
+          [studentNo]: {
+            ...prev[studentNo],
+            id: existingDocId,
+            moodScore: score,
+            comment: commentStr
+          }
+        }));
+      }
+
+      // Handle alerts if needed
+      const scoreNum = typeof score === "string" ? parseInt(score) : score;
+      const nlpResult = analyzeTextNlp(commentStr);
+
+      let shouldBatchAlert = false;
+      let batchAlertType: 'CRITICAL_NLP' | 'CONSECUTIVE_LOW' | 'EMOTIONAL_DROP' | 'MENTAL_HEALTH_CONCERN' = 'CRITICAL_NLP';
+      let batchReason = "";
+
+      const isBatchMentalHealthOrCrisis = nlpResult.level === 'yellow' && 
+        (nlpResult.category === 'mental_health' || nlpResult.category === 'family_crisis' || nlpResult.category === 'bullying');
+
+      if (nlpResult.level === 'red') {
+        shouldBatchAlert = true;
+        batchAlertType = 'CRITICAL_NLP';
+        batchReason = `🚨 學生提交了高危敏感言論 (${nlpResult.matchedRuleSummary})`;
+      } else if (isBatchMentalHealthOrCrisis) {
+        shouldBatchAlert = true;
+        batchAlertType = 'MENTAL_HEALTH_CONCERN';
+        if (nlpResult.category === 'family_crisis') {
+          batchReason = `🏥 親友健康重大變故關懷 (${nlpResult.matchedRuleSummary})`;
+        } else if (nlpResult.category === 'mental_health') {
+          batchReason = `💛 學生身心健康與壓力關懷 (${nlpResult.matchedRuleSummary})`;
+        } else {
+          batchReason = `⚠️ 疑似霸凌或被孤立關懷 (${nlpResult.matchedRuleSummary})`;
+        }
+      } else if (!isNaN(scoreNum) && scoreNum <= 3) {
+        const checkRes = checkSingleStudentAlert(
+          reportsRef.current,
+          targetClass,
+          String(studentNo),
+          scoreNum,
+          commentStr,
+          todayStr
+        );
+        if (checkRes.shouldAlert && checkRes.alert && checkRes.alert.type === 'consecutive_low') {
+          shouldBatchAlert = true;
+          batchAlertType = 'CONSECUTIVE_LOW';
+          batchReason = checkRes.alert.description;
+        }
+      }
+
+      if (shouldBatchAlert) {
+        const studentDisplayName = rosterInfo ? rosterInfo.chineseName : studentNameStr;
+        const sId = rosterInfo?.studentId || "";
+        const sEmail = rosterInfo?.email || "";
+
+        const alertSub = `[即時預警] 天主教善導小學 學生情緒警報 - ${targetClass}班 ${studentNo}號 ${studentDisplayName}`;
+        const htmlBody = buildStudentAlertEmailHtml({
+          alertType: batchAlertType,
+          studentClass: targetClass,
+          studentNumber: String(studentNo),
+          studentName: studentDisplayName,
+          studentId: sId,
+          studentEmail: sEmail,
+          moodScore: scoreNum,
+          reason: batchReason,
+          comment: commentStr.trim(),
+          scores: [scoreNum]
+        });
+
+        console.log("QUEUED HTML EMAIL ALERT (BATCH INSERT) IN FIRESTORE:", { to: alertEmails, subject: alertSub });
+        addDoc(collection(db, "pending_alerts"), {
+          class: targetClass,
+          studentNumber: String(studentNo),
+          studentName: studentDisplayName,
+          studentId: sId,
+          reason: batchReason,
+          comment: commentStr,
+          moodScore: scoreNum,
+          timestamp: serverTimestamp(),
+          to: alertEmails,
+          subject: alertSub,
+          body: htmlBody,
+          status: 'pending',
+          sentAt: null
+        }).catch(err => console.error("Failed to queue batch alert in Firestore:", err));
+      }
+    } catch (err) {
+      console.error(`Error saving score for student ${studentNo}:`, err);
+    }
+  };
+
   const handleP13CellGradeChange = (studentNo: string, grade: number | string, comment?: string) => {
+    const finalComment = comment !== undefined ? comment : (batchScoresRef.current[studentNo]?.comment || '');
     setBatchScores(prev => ({
       ...prev,
       [studentNo]: {
         ...prev[studentNo],
         moodScore: grade !== undefined ? grade : (prev[studentNo]?.moodScore || 5),
-        comment: comment !== undefined ? comment : (prev[studentNo]?.comment || '')
+        comment: finalComment
       }
     }));
     setIsP13Saved(false);
+
+    // CRITICAL USER DIRECTIVE: Upload every time the teacher inputs one score!
+    if (grade !== undefined && grade !== null && grade !== '') {
+      saveSingleStudentBatchScore(selectedClassRef.current, studentNo, grade, finalComment);
+    }
   };
 
   const handleP13CellCommentChange = (studentNo: string, comment: string) => {
@@ -1584,143 +1760,27 @@ export default function App() {
       }
     }));
     setIsP13Saved(false);
+
+    // Auto-save comment with debounce
+    if (commentDebounceTimersRef.current[studentNo]) {
+      clearTimeout(commentDebounceTimersRef.current[studentNo]);
+    }
+    commentDebounceTimersRef.current[studentNo] = setTimeout(() => {
+      const currentScore = batchScoresRef.current[studentNo]?.moodScore || 5;
+      saveSingleStudentBatchScore(selectedClassRef.current, studentNo, currentScore, comment);
+    }, 600);
   };
 
   const handleP13BatchSubmit = async () => {
     setLoading(true);
     setIsP13Saved(false);
-    const todayStr = formatDateObj(new Date());
 
     try {
-      const writeTasks = Object.keys(batchScores).map(async (studentNo) => {
-        const item = batchScores[studentNo];
-        if (!item.moodScore) return;
-
-        const rosterInfo = findStudentByClassAndNumber(selectedClass, studentNo);
-        const studentNameStr = rosterInfo ? `${rosterInfo.chineseName} (${rosterInfo.englishName})` : `同學`;
-
-        if (item.id) {
-          await updateDoc(doc(db, "mood_reports", item.id), {
-            moodScore: String(item.moodScore),
-            '心情指數': String(item.moodScore),
-            comment: item.comment || "",
-            '有事情想向老師分享': item.comment || "",
-            studentId: rosterInfo?.studentId || "",
-            chineseName: rosterInfo?.chineseName || "",
-            englishName: rosterInfo?.englishName || "",
-            studentName: studentNameStr,
-            source: 'teacher_batch_insert',
-            timestamp: serverTimestamp()
-          });
-        } else {
-          const addedRef = await addDoc(collection(db, "mood_reports"), {
-            '日期': todayStr,
-            class: selectedClass,
-            '班別': selectedClass,
-            studentNumber: String(studentNo),
-            '學號': String(studentNo),
-            moodScore: String(item.moodScore),
-            '心情指數': String(item.moodScore),
-            comment: item.comment || "",
-            '有事情想向老師分享': item.comment || "",
-            studentId: rosterInfo?.studentId || "",
-            chineseName: rosterInfo?.chineseName || "",
-            englishName: rosterInfo?.englishName || "",
-            studentName: studentNameStr,
-            source: 'teacher_batch_insert',
-            timestamp: serverTimestamp(),
-            status: "Resolved"
-          });
-          setBatchScores(prev => ({
-            ...prev,
-            [studentNo]: {
-              ...prev[studentNo],
-              id: addedRef.id
-            }
-          }));
-        }
-
-        const scoreNum = typeof item.moodScore === "string" ? parseInt(item.moodScore) : item.moodScore;
-        const commentStr = item.comment || "";
-        const nlpResult = analyzeTextNlp(commentStr);
-
-        let shouldBatchAlert = false;
-        let batchAlertType: 'CRITICAL_NLP' | 'CONSECUTIVE_LOW' | 'EMOTIONAL_DROP' | 'MENTAL_HEALTH_CONCERN' = 'CRITICAL_NLP';
-        let batchReason = "";
-
-        const isBatchMentalHealthOrCrisis = nlpResult.level === 'yellow' && (nlpResult.category === 'mental_health' || nlpResult.category === 'family_crisis' || nlpResult.category === 'bullying');
-
-        if (nlpResult.level === 'red') {
-          shouldBatchAlert = true;
-          batchAlertType = 'CRITICAL_NLP';
-          batchReason = `🚨 學生提交了高危敏感言論 (${nlpResult.matchedRuleSummary})`;
-        } else if (isBatchMentalHealthOrCrisis) {
-          shouldBatchAlert = true;
-          batchAlertType = 'MENTAL_HEALTH_CONCERN';
-          if (nlpResult.category === 'family_crisis') {
-            batchReason = `🏥 親友健康重大變故關懷 (${nlpResult.matchedRuleSummary})`;
-          } else if (nlpResult.category === 'mental_health') {
-            batchReason = `💛 學生身心健康與壓力關懷 (${nlpResult.matchedRuleSummary})`;
-          } else {
-            batchReason = `⚠️ 疑似霸凌或被孤立關懷 (${nlpResult.matchedRuleSummary})`;
-          }
-        } else if (!isNaN(scoreNum) && scoreNum <= 3) {
-          const checkRes = checkSingleStudentAlert(
-            reports,
-            selectedClass,
-            String(studentNo),
-            scoreNum,
-            commentStr,
-            todayStr
-          );
-          if (checkRes.shouldAlert && checkRes.alert && checkRes.alert.type === 'consecutive_low') {
-            shouldBatchAlert = true;
-            batchAlertType = 'CONSECUTIVE_LOW';
-            batchReason = checkRes.alert.description;
-          }
-        }
-
-        if (shouldBatchAlert) {
-          const studentDisplayName = rosterInfo ? rosterInfo.chineseName : studentNameStr;
-          const sId = rosterInfo?.studentId || "";
-          const sEmail = rosterInfo?.email || "";
-
-          const alertSub = `[即時預警] 天主教善導小學 學生情緒警報 - ${selectedClass}班 ${studentNo}號 ${studentDisplayName}`;
-          const htmlBody = buildStudentAlertEmailHtml({
-            alertType: batchAlertType,
-            studentClass: selectedClass,
-            studentNumber: String(studentNo),
-            studentName: studentDisplayName,
-            studentId: sId,
-            studentEmail: sEmail,
-            moodScore: scoreNum,
-            reason: batchReason,
-            comment: commentStr.trim(),
-            scores: [scoreNum]
-          });
-
-          console.log("QUEUED HTML EMAIL ALERT (BATCH INSERT) IN FIRESTORE:", { to: alertEmails, subject: alertSub });
-          try {
-            await addDoc(collection(db, "pending_alerts"), {
-              class: selectedClass,
-              studentNumber: String(studentNo),
-              studentName: studentDisplayName,
-              studentId: sId,
-              reason: batchReason,
-              comment: commentStr,
-              moodScore: scoreNum,
-              timestamp: serverTimestamp(),
-              to: alertEmails,
-              subject: alertSub,
-              body: htmlBody,
-              status: 'pending',
-              sentAt: null
-            });
-            console.log("Batch Alert queued in Firestore successfully!");
-          } catch (dbErr) {
-            console.error("Failed to queue batch alert in Firestore:", dbErr);
-          }
-        }
+      const studentKeys = Object.keys(batchScoresRef.current);
+      const writeTasks = studentKeys.map(async (studentNo) => {
+        const item = batchScoresRef.current[studentNo];
+        if (!item || item.moodScore === undefined || item.moodScore === null || item.moodScore === '' || item.moodScore === 0) return;
+        await saveSingleStudentBatchScore(selectedClassRef.current, studentNo, item.moodScore, item.comment || "");
       });
 
       await Promise.all(writeTasks);
@@ -1734,19 +1794,35 @@ export default function App() {
 
   const handleTeacherActionSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!actionText.trim()) return alert("請輸入跟進處理詳情！");
     if (!activeReportId) return;
 
+    const finalAction = actionText.trim() || "班導師已看閱關注";
     setLoading(true);
     try {
       await updateDoc(doc(db, "mood_reports", activeReportId), {
         status: "Resolved",
-        actionTaken: actionText.trim(),
+        actionTaken: finalAction,
         resolvedAt: new Date().toLocaleString(),
-        resolvedBy: selectedClass || "管理員教師"
+        resolvedBy: selectedClass || "班主任"
       });
       setActionModalVisible(false);
       setActionText('');
+    } catch (err: any) {
+      alert("更新失敗: " + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAcknowledgeReport = async (reportId: string, customNote?: string) => {
+    setLoading(true);
+    try {
+      await updateDoc(doc(db, "mood_reports", reportId), {
+        status: "Resolved",
+        actionTaken: customNote?.trim() || "班導師已看閱關注",
+        resolvedAt: new Date().toLocaleString(),
+        resolvedBy: selectedClass || "班主任"
+      });
     } catch (err: any) {
       alert("更新失敗: " + err.message);
     } finally {
@@ -1962,6 +2038,7 @@ export default function App() {
 
   const performActualLogout = () => {
     setIsStudentClosingBook(false);
+    setIsExploringSchoolMap(false);
     localStorage.removeItem('teacher_token_session');
     localStorage.removeItem('student_token_session');
     setUnifiedAccount(null);
@@ -2095,16 +2172,23 @@ export default function App() {
     return [];
   }, [reports, selectedClass]);
 
-  // --- THREAT COUNT ---
-  const threatCount = useMemo(() => {
-    return reports.filter((r: any) => {
-      if (r.status === 'Resolved') return false;
+  // --- THREAT COUNTS: SEPARATE RED CRISIS VS AMBER AWARENESS ---
+  const { redThreatCount, amberThreatCount } = useMemo(() => {
+    let red = 0;
+    let amber = 0;
+    reports.forEach((r: any) => {
+      if (r.status === 'Resolved' || Boolean(r.actionTaken)) return;
       const wL = getWarningLevel(r.comment || r.有事情想向老師分享 || "");
-      return wL === 'red' || wL === 'yellow';
-    }).length;
+      if (wL === 'red') red++;
+      else if (wL === 'yellow') amber++;
+    });
+    return { redThreatCount: red, amberThreatCount: amber };
   }, [reports]);
 
-  // --- QUERY FILTERING ---
+  // Backward compatible threatCount represents critical red crisis warnings requiring written intervention
+  const threatCount = redThreatCount;
+
+  // --- QUERY FILTERING & ATTENTION-FIRST SORTING ---
   const filteredData = useMemo(() => {
     let list = [...reports];
 
@@ -2125,21 +2209,69 @@ export default function App() {
       }
     }
 
-    const query = searchQuery.trim();
+    const query = searchQuery.trim().toLowerCase();
     if (query) {
-      list = list.filter((r: any) => String(r.studentNumber || r.學號 || "").includes(query));
+      list = list.filter((r: any) => {
+        const sNo = String(r.studentNumber || r.學號 || "").toLowerCase();
+        const sName = String(r.studentName || r.name || "").toLowerCase();
+        const sComment = String(r.comment || r.有事情想向老師分享 || "").toLowerCase();
+        const sId = String(r.studentId || "").toLowerCase();
+        return sNo.includes(query) || sName.includes(query) || sComment.includes(query) || sId.includes(query);
+      });
     }
 
-    list.sort((a: any, b: any) => {
-      if (a.status === "Resolved" && b.status !== "Resolved") return 1;
-      if (a.status !== "Resolved" && b.status === "Resolved") return -1;
+    // Comprehensive priority calculator:
+    // Important comments / requiring attention are strictly prioritized on top
+    const getPriorityWeight = (item: any): number => {
+      const commentText = (item.comment || item.有事情想向老師分享 || "").trim();
+      const nlp = analyzeTextNlp(commentText);
+      const isResolved = item.status === "Resolved";
+      const score = parseInt(String(item.moodScore || item.心情指數 || "5")) || 5;
 
-      const wA = getWarningWeight(a.comment || a.有事情想向老師分享 || "");
-      const wB = getWarningWeight(b.comment || b.有事情想向老師分享 || "");
-      if (wA !== wB) return wB - wA;
+      let weight = 0;
+      if (nlp.level === 'red') {
+        weight += 10000;
+      } else if (nlp.level === 'yellow') {
+        if (nlp.category === 'family_crisis') weight += 8500;
+        else if (nlp.category === 'mental_health') weight += 8000;
+        else if (nlp.category === 'bullying') weight += 7500;
+        else weight += 6000;
+      }
+
+      // Low mood score attention (score <= 3 or <= 4)
+      if (score <= 2) {
+        weight += 5000;
+      } else if (score <= 3) {
+        weight += 4000;
+      } else if (score <= 4) {
+        weight += 3000;
+      }
+
+      // Explicit note to teacher / want to talk
+      if (/(心裡有事想告訴老師|想同老師講|想告訴老師|想同你講|秘密|救我|幫幫我)/i.test(commentText)) {
+        weight += 4500;
+      }
+
+      // Substantive text comments
+      if (commentText.length > 0) {
+        weight += 500;
+      }
+
+      // If already resolved, discount significantly so unresolved alerts stay on top
+      if (isResolved) {
+        weight = Math.min(weight, 300) - 2000;
+      }
+
+      return weight;
+    };
+
+    list.sort((a: any, b: any) => {
+      const pA = getPriorityWeight(a);
+      const pB = getPriorityWeight(b);
+      if (pA !== pB) return pB - pA;
 
       const classA = a.class || a.班別 || '';
-      const classB = b.class || b.班别 || '';
+      const classB = b.class || b.班別 || '';
       if (classA !== classB) return classA.localeCompare(classB);
 
       return parseInt(a.studentNumber || a.學號 || "0") - parseInt(b.studentNumber || b.學號 || "0");
@@ -2367,10 +2499,18 @@ export default function App() {
                 setRememberMe={setRememberMe}
                 loading={loading}
                 handleStudentLoginSubmit={handleStudentLoginSubmit}
-                setViewState={setViewState}
+                setViewState={(v) => {
+                  if (v !== 'STUDENT_LOGIN') {
+                    setIsExploringSchoolMap(false);
+                  }
+                  setViewState(v);
+                }}
+                isExploringSchoolMap={isExploringSchoolMap}
+                onResetExploringSchoolMap={() => setIsExploringSchoolMap(false)}
                 onOpenChurch={(tab) => openPointsSystem('STUDENT_LOGIN', tab || 'student-profile', 'church')}
                 onOpenBasketballCourt={() => openPointsSystem('STUDENT_LOGIN', 'summary-reports', 'basketball')}
                 onOpenSchoolBuilding={() => {
+                  setIsExploringSchoolMap(false);
                   if (unifiedAccount || (selectedClass && (studentNoInput || activeStudentNumber))) {
                     if (studentNoInput) setActiveStudentNumber(studentNoInput);
                     setViewState('STUDENT_DASHBOARD');
@@ -2401,7 +2541,10 @@ export default function App() {
             {viewState === 'STUDENT_DASHBOARD' && (
               <StudentDashboard
                 onOpenPointsSystem={() => openPointsSystem('STUDENT_DASHBOARD', 'student-profile', 'church')}
-                onReturnToMap={() => setViewState('STUDENT_LOGIN')}
+                onReturnToMap={() => {
+                  setIsExploringSchoolMap(true);
+                  setViewState('STUDENT_LOGIN');
+                }}
                 selectedClass={selectedClass}
                 activeStudentNumber={activeStudentNumber}
                 studentSuccessMessage={studentSuccessMessage}
@@ -2438,6 +2581,7 @@ export default function App() {
             {viewState === 'TEACHER_DASHBOARD' && (
               <TeacherDashboard
                 onOpenPointsSystem={() => openPointsSystem('TEACHER_DASHBOARD')}
+                onNavigateToP13Batch={() => setViewState('TEACHER_P1_3_BATCH')}
                 selectedClass={selectedClass}
                 reports={reports}
                 analyticsData={analyticsData}
@@ -2452,6 +2596,8 @@ export default function App() {
                 isLoggingIn={isLoggingIn}
                 hasPermissionError={hasPermissionError}
                 threatCount={threatCount}
+                amberThreatCount={amberThreatCount}
+                onAcknowledgeReport={handleAcknowledgeReport}
                 consecutiveLowMoodStudents={consecutiveLowMoodStudents}
                 exportStartDate={exportStartDate}
                 setExportStartDate={setExportStartDate}

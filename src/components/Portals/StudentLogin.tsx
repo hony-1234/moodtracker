@@ -18,10 +18,15 @@ import {
   MapPin,
   ChevronDown,
   Laptop,
-  Radio
+  Radio,
+  Lock,
+  Eye,
+  EyeOff,
+  ShieldCheck
 } from 'lucide-react';
 import { StudentCardSystemModal } from '../Common/StudentCardSystemModal';
-import { auth } from '../../firebase/config';
+import { auth, db } from '../../firebase/config';
+import { verifyClassTeacherPassword } from '../../utils/passwordHashing';
 import { 
   loginWithGoogle, 
   logoutUser, 
@@ -63,7 +68,7 @@ interface StudentLoginProps {
   rememberMe: boolean;
   setRememberMe: (val: boolean) => void;
   loading: boolean;
-  handleStudentLoginSubmit: (e?: FormEvent, overrideClass?: string, overrideStudentNo?: string) => void;
+  handleStudentLoginSubmit: (e?: FormEvent, overrideClass?: string, overrideStudentNo?: string, overridePassword?: string) => void;
   setViewState: (view: 'LANDING' | 'STUDENT_LOGIN' | 'STUDENT_DASHBOARD' | 'TEACHER_LOGIN' | 'TEACHER_DASHBOARD' | 'TEACHER_P1_3_BATCH' | 'POINTS_REWARD_SYSTEM') => void;
   onOpenChurch?: (tab?: 'student-profile' | 'student-shop') => void;
   onOpenBasketballCourt?: () => void;
@@ -73,6 +78,8 @@ interface StudentLoginProps {
   onOpenGuidanceDiscipline?: () => void;
   onOpenKioskSystem?: () => void;
   onAccountChange?: (account: UnifiedAccount | null) => void;
+  isExploringSchoolMap?: boolean;
+  onResetExploringSchoolMap?: () => void;
 }
 
 export default function StudentLogin({
@@ -94,6 +101,8 @@ export default function StudentLogin({
   onOpenGuidanceDiscipline,
   onOpenKioskSystem,
   onAccountChange,
+  isExploringSchoolMap,
+  onResetExploringSchoolMap,
 }: StudentLoginProps) {
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(auth.currentUser);
   const [matchedStudent, setMatchedStudent] = useState<StudentRecord | null>(() => {
@@ -114,24 +123,28 @@ export default function StudentLogin({
   const [showStudentCardModal, setShowStudentCardModal] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
+  // Batch grader / 初小全班代登 password protection states
+  const [batchPassword, setBatchPassword] = useState('');
+  const [showBatchPassword, setShowBatchPassword] = useState(false);
+  const [isVerifyingBatch, setIsVerifyingBatch] = useState(false);
+  const [batchAuthError, setBatchAuthError] = useState<string | null>(null);
+
   // Points balance lookup from student_points_db_students or default roster
   const [studentPoints, setStudentPoints] = useState<number | null>(null);
 
   // Minimizing/collapsing the login dialog so students can choose terminal functions by pressing picture locations directly
   const [isLoginBoxMinimized, setIsLoginBoxMinimized] = useState<boolean>(() => {
-    const stored = getStoredUnifiedAccount();
-    return !!(stored && stored.role === 'student' && stored.class && stored.number);
+    return !!isExploringSchoolMap;
   });
 
-  // Auto-minimize the login box when student is successfully matched,
-  // leaving the entire watercolor campus map unobstructed so they can press on the buildings directly!
+  // When exploring school map from diary, minimize login box to reveal the campus map
   useEffect(() => {
-    if (matchedStudent) {
+    if (isExploringSchoolMap) {
       setIsLoginBoxMinimized(true);
     } else {
       setIsLoginBoxMinimized(false);
     }
-  }, [matchedStudent]);
+  }, [isExploringSchoolMap]);
 
   // RFID Scanner Keystroke Buffer & State
   const rfidBufferRef = useRef<string>('');
@@ -188,17 +201,15 @@ export default function StudentLogin({
             // Persist session to local storage
             localStorage.setItem('student_token_session', JSON.stringify({ 
               cls: student.class, 
-              view: 'STUDENT_LOGIN', 
+              view: 'STUDENT_DASHBOARD', 
               studentNo: String(student.number),
               email: student.email || ''
             }));
 
-            // Only bring student to the School Map with login box minimized (do NOT jump to dashboard/questionnaire)
-            setPhase('MAP_VIEW');
-            setGateDoorOpen(true);
-            setIsLoginBoxMinimized(true);
-
-            setTimeout(() => setRfidStatusMsg(null), 5000);
+            // Direct jump to 今日心情日記!
+            playSound('chime');
+            handleStudentLoginSubmit(undefined, student.class, String(student.number));
+            return;
           } else {
             playSound('pop');
             setRfidStatusMsg({
@@ -271,15 +282,11 @@ export default function StudentLogin({
   // 2. 'ENTERING_CAMPUS': Camera rushes forward along the cobblestone path into the campus
   // 3. 'MAP_VIEW': Camera lands and zooms onto the cartoon school map (the login page)
   const [phase, setPhase] = useState<'GATE_OPENING' | 'ENTERING_CAMPUS' | 'MAP_VIEW'>(() => {
-    if (auth.currentUser) return 'MAP_VIEW';
-    const stored = getStoredUnifiedAccount();
-    if (stored && stored.role === 'student' && stored.class && stored.number) return 'MAP_VIEW';
+    if (isExploringSchoolMap) return 'MAP_VIEW';
     return 'GATE_OPENING';
   });
   const [gateDoorOpen, setGateDoorOpen] = useState(() => {
-    if (auth.currentUser) return true;
-    const stored = getStoredUnifiedAccount();
-    if (stored && stored.role === 'student' && stored.class && stored.number) return true;
+    if (isExploringSchoolMap) return true;
     return false;
   });
 
@@ -287,13 +294,26 @@ export default function StudentLogin({
   const [activeOption, setActiveOption] = useState<'STUDENT_LOGIN' | 'TEACHER_INSERT'>('STUDENT_LOGIN');
 
   // Web Audio Synthesizer for rich cartoon sound effects
-  const playSound = (type: 'gate' | 'enter' | 'pop' | 'chime') => {
+  const playSound = (type: 'gate' | 'enter' | 'pop' | 'chime' | 'error') => {
     if (!soundEnabled) return;
     try {
       const ctx = getSharedAudioContext();
       if (!ctx) return;
 
-      if (type === 'gate') {
+      if (type === 'error') {
+        [220, 196].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.12);
+          gain.gain.setValueAtTime(0.12, ctx.currentTime + idx * 0.12);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.12 + 0.2);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + idx * 0.12);
+          osc.stop(ctx.currentTime + idx * 0.12 + 0.2);
+        });
+      } else if (type === 'gate') {
         // Grand warm welcoming chord arpeggio
         [392, 523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
           const osc = ctx.createOscillator();
@@ -357,20 +377,16 @@ export default function StudentLogin({
   const handleOpenSchoolBuilding = (e?: React.MouseEvent | FormEvent) => {
     if (e && e.preventDefault) e.preventDefault();
     playSound('chime');
-    if (matchedStudent && onOpenSchoolBuilding) {
-      if (matchedStudent.class) setSelectedClass(matchedStudent.class);
-      if (matchedStudent.number) setStudentNoInput(String(matchedStudent.number));
-      onOpenSchoolBuilding();
-    } else if (currentUser && onOpenSchoolBuilding) {
-      if (selectedClass) setSelectedClass(selectedClass);
-      if (studentNoInput) setStudentNoInput(studentNoInput);
-      onOpenSchoolBuilding();
-    } else if (onOpenSchoolBuilding && selectedClass && studentNoInput) {
+    if (matchedStudent) {
+      handleStudentLoginSubmit(undefined, matchedStudent.class, String(matchedStudent.number));
+    } else if (selectedClass && studentNoInput) {
+      handleStudentLoginSubmit(undefined, selectedClass, studentNoInput);
+    } else if (onOpenSchoolBuilding) {
       onOpenSchoolBuilding();
     } else {
       setIsLoginBoxMinimized(false);
       setActiveOption('STUDENT_LOGIN');
-      setAuthError('🔒 請先感應學生證或使用學校帳號登入，即可進入主教學樓記錄每日心情！');
+      setAuthError('🔒 請先感應學生證或使用學校帳號登入，即可進入今日心情日記！');
     }
   };
 
@@ -454,6 +470,13 @@ export default function StudentLogin({
           setMatchedStudent(student);
           setSelectedClass(student.class);
           setStudentNoInput(String(student.number));
+          // User Directive: The login page always leads directly to 今日心情日記!
+          // You can only go to the school map when you press back to map in the corner of 今日心情日記
+          if (!isExploringSchoolMap) {
+            playSound('chime');
+            handleStudentLoginSubmit(undefined, student.class, String(student.number));
+            return;
+          }
         } else {
           setMatchedStudent(null);
           // Pre-populate name fields if Google user has displayName
@@ -474,6 +497,11 @@ export default function StudentLogin({
             setMatchedStudent(s);
             setSelectedClass(s.class);
             setStudentNoInput(String(s.number));
+            if (!isExploringSchoolMap) {
+              playSound('chime');
+              handleStudentLoginSubmit(undefined, s.class, String(s.number));
+              return;
+            }
             return;
           }
         }
@@ -481,6 +509,11 @@ export default function StudentLogin({
           const s = findStudentByClassAndNumber(selectedClass, studentNoInput);
           if (s) {
             setMatchedStudent(s);
+            if (!isExploringSchoolMap) {
+              playSound('chime');
+              handleStudentLoginSubmit(undefined, s.class, String(s.number));
+              return;
+            }
             return;
           }
         }
@@ -488,7 +521,7 @@ export default function StudentLogin({
       }
     });
     return () => unsub();
-  }, [setSelectedClass, setStudentNoInput, selectedClass, studentNoInput]);
+  }, [setSelectedClass, setStudentNoInput, selectedClass, studentNoInput, isExploringSchoolMap, handleStudentLoginSubmit]);
 
   const handleGoogleSignIn = async () => {
     setLocalLoading(true);
@@ -519,6 +552,9 @@ export default function StudentLogin({
           setMatchedStudent(student);
           setSelectedClass(student.class);
           setStudentNoInput(String(student.number));
+          playSound('chime');
+          handleStudentLoginSubmit(undefined, student.class, String(student.number));
+          return;
         } else {
           setMatchedStudent(null);
           if (user.displayName) {
@@ -627,6 +663,7 @@ export default function StudentLogin({
       setAuthError(null);
       clearStoredUnifiedAccount();
       onAccountChange?.(null);
+      onResetExploringSchoolMap?.();
       setIsLoginBoxMinimized(false);
     } catch (err: any) {
       console.error('Logout error:', err);
@@ -636,15 +673,38 @@ export default function StudentLogin({
   };
 
 
-  const handleEnterTeacherBatch = (e: FormEvent) => {
+  const handleEnterTeacherBatch = async (e: FormEvent) => {
     e.preventDefault();
+    setBatchAuthError(null);
     if (!selectedClass) {
-      alert("請先選擇要代登分的班別！");
+      setBatchAuthError("請先選擇要代登分的班別！");
       return;
     }
-    playSound('pop');
-    setStudentNoInput(''); // Empty seat number signals batch grader mode
-    handleStudentLoginSubmit(e);
+    if (!batchPassword.trim()) {
+      setBatchAuthError(`請輸入 ${selectedClass} 班安全密碼！`);
+      return;
+    }
+
+    setIsVerifyingBatch(true);
+    try {
+      const verifyResult = await verifyClassTeacherPassword(selectedClass, batchPassword, db);
+      if (!verifyResult.success) {
+        playSound('error');
+        setBatchAuthError(verifyResult.error || "密碼不正確，請重試！");
+        setIsVerifyingBatch(false);
+        return;
+      }
+
+      playSound('pop');
+      setStudentNoInput(''); // Empty seat number signals batch grader mode
+      handleStudentLoginSubmit(e, selectedClass, '', batchPassword);
+      setBatchPassword('');
+    } catch (err: any) {
+      console.error("Batch verify error:", err);
+      setBatchAuthError("驗證密碼時發生錯誤，請稍後重試。");
+    } finally {
+      setIsVerifyingBatch(false);
+    }
   };
 
   const isSchoolEmail = !!(
@@ -1056,6 +1116,7 @@ export default function StudentLogin({
               type="button"
               onClick={() => {
                 playSound('pop');
+                onResetExploringSchoolMap?.();
                 setViewState('LANDING');
               }}
               data-role="back-to-landing-btn"
@@ -1182,7 +1243,7 @@ export default function StudentLogin({
           <div className="relative w-full max-w-[94vw] sm:max-w-md pointer-events-auto">
             {/* Top Cartoon Pin / Header Ribbon */}
             <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 z-30 bg-gradient-to-r from-amber-400 to-amber-500 text-amber-950 font-black text-xs px-5 py-1 rounded-full shadow-md border-2 border-white flex items-center gap-1 whitespace-nowrap pointer-events-none">
-              <span>🌟 GCCPS 心情空間入口</span>
+              <span>🌟 {isExploringSchoolMap ? 'GCCPS 校園地圖探索' : 'GCCPS 心情空間入口'}</span>
             </div>
 
             <motion.div
@@ -1264,6 +1325,8 @@ export default function StudentLogin({
                   setActiveOption('TEACHER_INSERT');
                   if (!selectedClass) setSelectedClass('1A');
                   setStudentNoInput('');
+                  setBatchPassword('');
+                  setBatchAuthError(null);
                   playSound('pop');
                 }}
                 className={`py-2.5 px-3 rounded-xl font-black text-xs md:text-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
@@ -1445,22 +1508,22 @@ export default function StudentLogin({
                         whileTap={{ scale: 0.99 }}
                         type="button"
                         onClick={handleOpenSchoolBuilding}
-                        className="w-full text-left p-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center justify-between border-2 border-emerald-300/40 group"
+                        className="w-full text-left p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-md hover:shadow-lg transition-all cursor-pointer flex items-center justify-between border-2 border-emerald-300/40 group ring-2 ring-emerald-400/30"
                       >
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center text-xl shrink-0 group-hover:scale-110 transition-transform">
-                            🏫
+                            ☀️
                           </div>
                           <div>
                             <div className="flex items-center gap-1.5">
-                              <span className="font-black text-sm md:text-base">主教學樓 · 心情花園</span>
+                              <span className="font-black text-sm md:text-base">今日心情日記</span>
                               <span className="bg-white/25 text-white text-[10px] font-black px-1.5 py-0.5 rounded-full">每日打卡</span>
                             </div>
                             <p className="text-xs text-emerald-100 font-medium">記錄每日心情評語與班導師悄悄話</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-1 text-xs font-black bg-white/20 px-2.5 py-1 rounded-xl shrink-0">
-                          <span>進入記錄</span>
+                          <span>進入日記</span>
                           <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                         </div>
                       </motion.button>
@@ -1712,10 +1775,26 @@ export default function StudentLogin({
             {/* OPTION 2 CONTENT: SIMPLISTIC TEACHER BATCH CLASS SELECTOR                */}
             {/* ========================================================================= */}
             {activeOption === 'TEACHER_INSERT' && (
-              <form onSubmit={handleEnterTeacherBatch} className="space-y-4">
+              <form onSubmit={handleEnterTeacherBatch} className="space-y-3.5">
+                {/* BATCH AUTH ERROR BANNER */}
+                {batchAuthError && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    className="p-3 bg-red-50 border-2 border-red-300 text-red-900 rounded-xl text-xs font-bold flex items-start gap-2 shadow-xs"
+                  >
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <div className="flex-1 leading-relaxed">
+                      <span>{batchAuthError}</span>
+                    </div>
+                  </motion.div>
+                )}
+
+                {/* CLASS SELECTOR */}
                 <div className="bg-amber-50/80 border-2 border-amber-200 rounded-2xl p-3.5 space-y-2">
-                  <label className="block text-xs font-black text-amber-950 uppercase tracking-wide">
-                    請選擇今日要點名錄入的班別
+                  <label htmlFor="teacher-batch-class-select" className="block text-xs font-black text-amber-950 uppercase tracking-wide flex items-center justify-between">
+                    <span>1. 請選擇今日要點名錄入的班別</span>
+                    <span className="text-red-500">*</span>
                   </label>
 
                   <div className="relative">
@@ -1726,6 +1805,7 @@ export default function StudentLogin({
                       onChange={(e) => {
                         setSelectedClass(e.target.value);
                         setStudentNoInput('');
+                        setBatchAuthError(null);
                         playSound('pop');
                       }}
                       required
@@ -1758,20 +1838,69 @@ export default function StudentLogin({
                   )}
                 </div>
 
+                {/* CLASS PASSWORD INPUT */}
+                <div className="bg-amber-50/80 border-2 border-amber-200 rounded-2xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="teacher-batch-password-input" className="block text-xs font-black text-amber-950 uppercase tracking-wide flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-amber-700" />
+                      <span>2. 班級安全密碼 (Class Password)</span>
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <span className="text-[10px] text-amber-900 font-bold bg-amber-200/70 px-2 py-0.5 rounded-full border border-amber-300">
+                      🔒 班級專屬安全密碼
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <input
+                      id="teacher-batch-password-input"
+                      type={showBatchPassword ? 'text' : 'password'}
+                      required
+                      value={batchPassword}
+                      onChange={(e) => {
+                        setBatchPassword(e.target.value);
+                        setBatchAuthError(null);
+                      }}
+                      placeholder={
+                        selectedClass
+                          ? `請輸入 ${selectedClass} 班安全密碼`
+                          : '請先選擇班別，再輸入安全密碼'
+                      }
+                      className="w-full h-12 pl-3.5 pr-11 border-2 border-amber-300 focus:border-amber-600 rounded-xl font-mono text-sm font-black text-slate-800 bg-white focus:ring-2 focus:ring-amber-200 outline-none transition-all placeholder:font-sans placeholder:text-xs placeholder:text-slate-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowBatchPassword(!showBatchPassword)}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-amber-800 p-1 cursor-pointer transition-colors"
+                      title={showBatchPassword ? "隱藏密碼" : "顯示密碼"}
+                    >
+                      {showBatchPassword ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-amber-900/80 font-medium leading-relaxed flex items-center gap-1.5 pt-0.5">
+                    <Lock className="w-3 h-3 text-amber-700 shrink-0" />
+                    <span>
+                      請輸入學校配置之班級專屬安全密碼；若忘記密碼請聯絡系統管理員。
+                    </span>
+                  </p>
+                </div>
+
                 {/* Big Action Submit Button for Batch */}
                 <motion.button
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
                   type="submit"
-                  disabled={loading || !selectedClass}
-                  className="w-full h-13 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 disabled:from-slate-300 disabled:to-slate-300 text-white rounded-2xl font-black text-sm md:text-base tracking-wide transition-all cursor-pointer shadow-lg hover:shadow-xl flex items-center justify-center gap-2"
+                  disabled={isVerifyingBatch || loading || !selectedClass || !batchPassword.trim()}
+                  className="w-full h-13 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 disabled:from-slate-300 disabled:to-slate-300 disabled:cursor-not-allowed text-white rounded-2xl font-black text-sm md:text-base tracking-wide transition-all cursor-pointer shadow-lg hover:shadow-xl flex items-center justify-center gap-2"
                 >
+                  <ShieldCheck className="w-5 h-5 text-amber-100" />
                   <span>
-                    {loading 
-                      ? "正在翻開日記..." 
-                      : `🎨 翻開 ${selectedClass ? selectedClass + ' 班 ' : ''}全班心情日記`}
+                    {isVerifyingBatch || loading
+                      ? "驗證安全密碼中..." 
+                      : `🎨 驗證並翻開 ${selectedClass ? selectedClass + ' 班 ' : ''}全班心情日記`}
                   </span>
-                  {!loading && <ArrowRight className="w-4 h-4" />}
+                  {!isVerifyingBatch && !loading && <ArrowRight className="w-4 h-4" />}
                 </motion.button>
               </form>
             )}

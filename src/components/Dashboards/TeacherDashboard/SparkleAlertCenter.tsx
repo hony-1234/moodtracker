@@ -155,8 +155,8 @@ export const SparkleAlertCenter: React.FC<SparkleAlertCenterProps> = ({
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
                   全時自動託管 (免手動登入)
                 </span>
-                <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 text-[10px] rounded-full font-bold">
-                  每日 08:30 上課日自動晨報
+                <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 text-[10px] rounded-full font-bold">
+                  定時自動晨報功能已暫停
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-1 font-medium leading-relaxed">

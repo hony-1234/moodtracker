@@ -26,18 +26,22 @@ export const ActionModal: React.FC<ActionModalProps> = ({
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white border border-slate-100 shadow-2xl rounded-2xl max-w-lg w-full p-6 space-y-4">
         <div>
-          <h3 className="text-lg font-black text-slate-900">記錄跟進處理詳情</h3>
-          <p className="text-xs text-slate-500 font-semibold mt-1">請填寫您對於該名學生情緒警示的具體處置作法、會談成果或介入方式：</p>
+          <h3 className="text-lg font-black text-slate-900">記錄跟進或確認已閱</h3>
+          <p className="text-xs text-slate-500 font-semibold mt-1">
+            黃色/琥珀關注事項（如壓力、家庭狀況、心情欠佳），班導師知悉關心即可，無須撰寫報告。
+          </p>
+          <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 font-semibold flex items-center gap-1.5">
+            <span>💡 提示：若為黃色/琥珀關注提醒，無需填寫報告，可直接點擊下方「確認已閱」即可解除提示。</span>
+          </div>
         </div>
 
         <form onSubmit={onSubmit} className="space-y-4">
           <textarea
-            placeholder="例如：已安排今天午休安排面談、已協助社工約談，家長亦完全知悉並承诺跟進..."
-            className="w-full min-h-[120px] p-3 border border-slate-200 rounded-xl resize-none focus:outline-none focus:ring-2 focus:ring-red-100 text-xs text-slate-700 font-bold"
+            placeholder="（選填）班導師知悉即可，無須填寫報告；如有需要亦可填寫簡短備註（例如：已在早會關懷、已安排面談）..."
+            className="w-full min-h-[110px] p-3 border border-slate-200 rounded-xl resize-none focus:outline-none focus:ring-2 focus:ring-amber-200 text-xs text-slate-700 font-bold"
             value={actionText}
             onChange={(e) => setActionText(e.target.value)}
             autoFocus
-            required
           />
 
           <div className="flex justify-end gap-3 pt-2">
@@ -51,9 +55,17 @@ export const ActionModal: React.FC<ActionModalProps> = ({
             <button
               type="submit"
               disabled={loading}
-              className="bg-red-600 hover:bg-rose-700 text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer"
+              className={`${
+                actionText.trim()
+                  ? "bg-rose-600 hover:bg-rose-700 text-white"
+                  : "bg-amber-500 hover:bg-amber-600 text-white"
+              } px-5 py-2 rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer flex items-center gap-1`}
             >
-              {loading ? "處理中..." : "錄入處置並解除警報"}
+              {loading
+                ? "處理中..."
+                : actionText.trim()
+                ? "錄入處置並完成"
+                : "✓ 確認已看閱（無須填寫報告）"}
             </button>
           </div>
         </form>

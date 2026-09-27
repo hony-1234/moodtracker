@@ -13,6 +13,7 @@ interface PasswordsProps {
   handleSavePasswords: () => Promise<void>;
   handleSaveStudentPasswords: () => Promise<void>;
   isSavingPass: boolean;
+  lockedClass?: string;
 }
 
 export const Passwords: React.FC<PasswordsProps> = ({
@@ -25,8 +26,18 @@ export const Passwords: React.FC<PasswordsProps> = ({
   handleSavePasswords,
   handleSaveStudentPasswords,
   isSavingPass,
+  lockedClass,
 }) => {
-  const [passTab, setPassTab] = useState<'CLASS' | 'STUDENT'>('CLASS');
+  const [passTab, setPassTab] = useState<'CLASS' | 'STUDENT'>(lockedClass ? 'STUDENT' : 'CLASS');
+
+  React.useEffect(() => {
+    if (lockedClass) {
+      setPassTab('STUDENT');
+      if (currentEditClass !== lockedClass) {
+        setCurrentEditClass(lockedClass);
+      }
+    }
+  }, [lockedClass, currentEditClass, setCurrentEditClass]);
 
   // Handle prefix generation e.g. "4a01", "4a02"...
   const handleGeneratePrefixPattern = () => {
@@ -93,33 +104,40 @@ export const Passwords: React.FC<PasswordsProps> = ({
           </p>
         </div>
         
-        {/* Tab Selector */}
-        <div className="flex gap-1.5 bg-slate-100 p-1 rounded-xl flex-shrink-0">
-          <button
-            type="button"
-            onClick={() => setPassTab('CLASS')}
-            className={`text-[10.5px] font-black px-3 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${
-              passTab === 'CLASS'
-                ? 'bg-white text-slate-800 shadow-3xs'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Shield className="w-3.5 h-3.5" />
-            🏫 班級通用金鑰 Matrix
-          </button>
-          <button
-            type="button"
-            onClick={() => setPassTab('STUDENT')}
-            className={`text-[10.5px] font-black px-3 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${
-              passTab === 'STUDENT'
-                ? 'bg-emerald-600 text-white shadow-3xs'
-                : 'text-slate-500 hover:text-emerald-700'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            📊 學生個人個別密碼 (Excel)
-          </button>
-        </div>
+        {/* Tab Selector or Class Lock Indicator */}
+        {lockedClass ? (
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-black px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 shrink-0 shadow-3xs">
+            <span>🔑</span>
+            <span>{lockedClass} 班 · 學生專屬密碼查詢與重設</span>
+          </div>
+        ) : (
+          <div className="flex gap-1.5 bg-slate-100 p-1 rounded-xl flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setPassTab('CLASS')}
+              className={`text-[10.5px] font-black px-3 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${
+                passTab === 'CLASS'
+                  ? 'bg-white text-slate-800 shadow-3xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              🏫 班級通用金鑰 Matrix
+            </button>
+            <button
+              type="button"
+              onClick={() => setPassTab('STUDENT')}
+              className={`text-[10.5px] font-black px-3 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${
+                passTab === 'STUDENT'
+                  ? 'bg-emerald-600 text-white shadow-3xs'
+                  : 'text-slate-500 hover:text-emerald-700'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              📊 學生個人個別密碼 (Excel)
+            </button>
+          </div>
+        )}
       </div>
 
       {passTab === 'CLASS' ? (
@@ -165,16 +183,23 @@ export const Passwords: React.FC<PasswordsProps> = ({
           {/* Class Selector for individual management */}
           <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
             <div className="flex items-center gap-2.5">
-              <span className="text-xs font-black text-slate-600">選擇要設定的班級:</span>
-              <select 
-                value={currentEditClass} 
-                onChange={(e) => setCurrentEditClass(e.target.value)}
-                className="h-10 px-3 bg-white border border-slate-200 rounded-xl font-black text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-200 cursor-pointer"
-              >
-                {['4A','4B','4C','4D','5A','5B','5C','5D','6A','6B','6C','6D','TEST'].map(c => (
-                  <option key={c} value={c}>{c === 'TEST' ? 'TEST 測試帳號' : `${c} 班`}</option>
-                ))}
-              </select>
+              <span className="text-xs font-black text-slate-600">管理班級:</span>
+              {lockedClass ? (
+                <span className="h-10 px-4 bg-emerald-600 text-white rounded-xl font-black text-xs flex items-center gap-1.5 shadow-2xs">
+                  <span>🏫</span>
+                  <span>{lockedClass} 班</span>
+                </span>
+              ) : (
+                <select 
+                  value={currentEditClass} 
+                  onChange={(e) => setCurrentEditClass(e.target.value)}
+                  className="h-10 px-3 bg-white border border-slate-200 rounded-xl font-black text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-200 cursor-pointer"
+                >
+                  {['4A','4B','4C','4D','5A','5B','5C','5D','6A','6B','6C','6D','TEST'].map(c => (
+                    <option key={c} value={c}>{c === 'TEST' ? 'TEST 測試帳號' : `${c} 班`}</option>
+                  ))}
+                </select>
+              )}
             </div>
 
             {/* Excel Helper Tools */}

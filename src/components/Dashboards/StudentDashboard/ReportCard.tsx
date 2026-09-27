@@ -34,6 +34,7 @@ interface ReportCardProps {
   reports: any[];
   selectedClass: string;
   activeStudentNumber: string | number;
+  studentName?: string;
   showStudentReport: boolean;
   setShowStudentReport: (s: boolean) => void;
   hideToggleButton?: boolean;
@@ -43,6 +44,7 @@ export const ReportCard: React.FC<ReportCardProps> = ({
   reports,
   selectedClass,
   activeStudentNumber,
+  studentName,
   showStudentReport,
   setShowStudentReport,
   hideToggleButton = false,
@@ -90,8 +92,12 @@ export const ReportCard: React.FC<ReportCardProps> = ({
   const personalReports = useMemo(() => {
     return reports.filter((r: any) => {
       const rClass = (r.class || r.班別 || '').toUpperCase();
-      const rStudentNo = String(r.studentNumber || r.學號 || '');
-      return rClass === selectedClass.toUpperCase() && rStudentNo === String(activeStudentNumber);
+      const rStudentNo = String(r.studentNumber || r.學號 || '').trim();
+      const targetNo = String(activeStudentNumber).trim();
+      const parsedR = parseInt(rStudentNo, 10);
+      const parsedT = parseInt(targetNo, 10);
+      const matchNo = rStudentNo === targetNo || (!isNaN(parsedR) && !isNaN(parsedT) && parsedR === parsedT);
+      return (rClass === selectedClass.toUpperCase() || !rClass) && matchNo;
     });
   }, [reports, selectedClass, activeStudentNumber]);
 
@@ -228,7 +234,7 @@ export const ReportCard: React.FC<ReportCardProps> = ({
                   <span>天主教善導小學 · 心靈打卡站</span>
                 </div>
                 <h3 className="text-lg sm:text-xl font-black text-amber-950 flex items-center gap-2">
-                  <span>{selectedClass} 班 {activeStudentNumber} 號的心情成長月曆</span>
+                  <span>{selectedClass} 班 {activeStudentNumber} 號 {studentName ? `${studentName} ` : ''}的心情成長月曆</span>
                   <span className="text-base">🎒</span>
                 </h3>
                 <p className="text-xs font-bold text-amber-800 leading-relaxed max-w-xl">
@@ -574,7 +580,7 @@ export const ReportCard: React.FC<ReportCardProps> = ({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4"
+                className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-xs flex items-center justify-center p-4"
                 onClick={() => setSelectedDayRecord(null)}
               >
                 <motion.div
@@ -600,7 +606,7 @@ export const ReportCard: React.FC<ReportCardProps> = ({
                         {selectedDayRecord.dateKey} 的心情記錄
                       </h4>
                       <p className="text-[11px] font-bold text-slate-500">
-                        {selectedClass} 班 {activeStudentNumber} 號
+                        {selectedClass} 班 {activeStudentNumber} 號 {studentName ? `(${studentName})` : ''}
                       </p>
                     </div>
                   </div>

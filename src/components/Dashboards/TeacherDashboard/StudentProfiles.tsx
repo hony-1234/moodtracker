@@ -10,6 +10,7 @@ import { GCCPS_STUDENTS, getStudentsByClass, StudentRecord } from '../../../data
 import { getPublicAssetUrl } from '../../../utils/assetHelper';
 import { getMoodColor, MOOD_EMOJIS } from '../../../constants/moodConstants';
 import { getDisplayDate, getUnixTime } from '../../../utils/dateHelpers';
+import { ReportCard } from '../StudentDashboard/ReportCard';
 
 export const parseMoodScore = (val: any): number | null => {
   if (val === null || val === undefined) return null;
@@ -54,7 +55,8 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
   const [viewMode, setViewMode] = useState<'CARDS' | 'TABLE'>('CARDS');
 
   // Selected student for detailed drawer/modal
-  const [activeStudent, setActiveStudent] = useState<StudentRecord | null>(null);
+  const [activeStudent, setActiveStudent] = useState<any | null>(null);
+  const [profileModalTab, setProfileModalTab] = useState<'CALENDAR' | 'LOGS'>('CALENDAR');
 
   // Determine base students list
   const baseStudents = useMemo(() => {
@@ -446,7 +448,10 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                 key={`${student.class}_${student.number}_${student.studentId}`}
                 data-testid="student-profile-card"
                 whileHover={{ y: -3, transition: { duration: 0.15 } }}
-                onClick={() => setActiveStudent(student)}
+                onClick={() => {
+                  setProfileModalTab('CALENDAR');
+                  setActiveStudent(student);
+                }}
                 className={`bg-white rounded-2xl border p-4 shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between space-y-3 relative overflow-hidden ${
                   student.needsAttention 
                     ? 'border-rose-300 ring-2 ring-rose-100' 
@@ -529,10 +534,20 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                     <span>學號: </span>
                     <strong className="text-slate-700 font-mono">{student.studentId || <span className="text-amber-600 font-sans text-[11px] font-bold">待填</span>}</strong>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span>
-                      均分: <strong className="text-indigo-600 font-bold">{student.avgScore || 'N/A'}</strong>
-                    </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setProfileModalTab('CALENDAR');
+                        setActiveStudent(student);
+                      }}
+                      className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl font-black text-[11px] flex items-center gap-1 shadow-3xs hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                      title="開啟該生心情月曆"
+                    >
+                      <Calendar className="w-3 h-3 text-amber-600" />
+                      <span>心情月曆</span>
+                    </button>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                   </div>
                 </div>
@@ -572,7 +587,10 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                   return (
                     <tr 
                       key={`${student.class}_${student.number}_${student.studentId}`}
-                      onClick={() => setActiveStudent(student)}
+                      onClick={() => {
+                        setProfileModalTab('CALENDAR');
+                        setActiveStudent(student);
+                      }}
                       className="hover:bg-slate-50/80 transition-colors cursor-pointer"
                     >
                       <td className="px-4 py-3">
@@ -632,17 +650,33 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveStudent(student);
-                          }}
-                          className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          查看檔案
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setProfileModalTab('CALENDAR');
+                              setActiveStudent(student);
+                            }}
+                            className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1 shadow-3xs hover:scale-105 active:scale-95"
+                            title="開啟該生心情月曆"
+                          >
+                            <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                            心情月曆
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setProfileModalTab('LOGS');
+                              setActiveStudent(student);
+                            }}
+                            className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            查看檔案
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -656,15 +690,15 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
       {/* DETAILED STUDENT PROFILE MODAL */}
       <AnimatePresence>
         {activeStudent && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-hidden shadow-2xl border border-slate-200 flex flex-col font-sans"
+              className="bg-white rounded-3xl max-w-4xl lg:max-w-5xl w-full max-h-[92vh] overflow-hidden shadow-2xl border border-slate-200 flex flex-col font-sans"
             >
               {/* MODAL HEADER */}
-              <div className="bg-gradient-to-r from-indigo-700 to-purple-800 text-white p-6 relative">
+              <div className="bg-gradient-to-r from-indigo-700 via-purple-700 to-indigo-900 text-white p-5 sm:p-6 relative shrink-0">
                 <button
                   type="button"
                   onClick={() => setActiveStudent(null)}
@@ -673,72 +707,38 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                   <X className="w-4 h-4" />
                 </button>
 
-                <div className="flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-2xl bg-white/10 backdrop-blur border border-white/20 p-2 flex items-center justify-center shrink-0">
-                    <img 
-                      src={getPublicAssetUrl('/學校圖檔/吉祥物/enen_hearts.png')} 
-                      alt="恩恩吉祥物" 
-                      className="w-full h-full object-contain filter drop-shadow"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl font-black">{activeStudent.chineseName}</span>
-                      <span className="bg-white/20 px-2 py-0.5 rounded-lg text-xs font-black">
-                        {activeStudent.class} 班 {activeStudent.number} 號
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/10 backdrop-blur border border-white/20 p-2 flex items-center justify-center shrink-0">
+                      <img 
+                        src={getPublicAssetUrl('/學校圖檔/吉祥物/enen_hearts.png')} 
+                        alt="恩恩吉祥物" 
+                        className="w-full h-full object-contain filter drop-shadow"
+                        onError={(e) => {
+                          (e.target as HTMLElement).style.display = 'none';
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xl sm:text-2xl font-black">{activeStudent.chineseName}</span>
+                        <span className="bg-white/25 px-2.5 py-0.5 rounded-lg text-xs font-black shadow-xs">
+                          {activeStudent.class} 班 {activeStudent.number} 號
+                        </span>
+                      </div>
+                      <span className="text-xs text-indigo-200 font-semibold block uppercase mt-0.5">
+                        {activeStudent.englishName}
                       </span>
-                    </div>
-                    <span className="text-xs text-indigo-200 font-semibold block uppercase mt-0.5">
-                      {activeStudent.englishName}
-                    </span>
-                    <div className="flex items-center gap-3 text-[11px] text-indigo-200 mt-2 font-mono">
-                      <span>學號: {activeStudent.studentId || "待校方提供"}</span>
-                      <span>•</span>
-                      <span>電郵: {activeStudent.email}</span>
+                      <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-indigo-200 mt-1 font-mono">
+                        <span>學號: {activeStudent.studentId || "待校方提供"}</span>
+                        <span>•</span>
+                        <span>電郵: {activeStudent.email}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </div>
 
-              {/* MODAL BODY */}
-              <div className="p-6 overflow-y-auto space-y-6 flex-1">
-                {/* QUICK STATS CARDS */}
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="bg-indigo-50/70 border border-indigo-100 rounded-2xl p-3 text-center">
-                    <span className="text-[11px] text-indigo-600 font-bold block">累計登分次數</span>
-                    <span className="text-lg font-black text-indigo-900 mt-0.5 block">
-                      {activeStudent.allReports.length} 次
-                    </span>
-                  </div>
-                  <div className="bg-emerald-50/70 border border-emerald-100 rounded-2xl p-3 text-center">
-                    <span className="text-[11px] text-emerald-600 font-bold block">平均心情指數</span>
-                    <span className="text-lg font-black text-emerald-900 mt-0.5 block">
-                      {activeStudent.avgScore ? `${activeStudent.avgScore} 分` : '尚無評分'}
-                    </span>
-                  </div>
-                  <div className="bg-amber-50/70 border border-amber-100 rounded-2xl p-3 text-center">
-                    <span className="text-[11px] text-amber-600 font-bold block">今日登記狀態</span>
-                    <span className="text-xs font-black text-amber-900 mt-1 block">
-                      {activeStudent.todayEntry 
-                        ? (() => {
-                            const s = parseMoodScore(activeStudent.todayEntry.moodScore ?? activeStudent.todayEntry.心情指數);
-                            return s !== null ? `已登記 (${s}分)` : '已登記 (缺席/NA)';
-                          })()
-                        : '今日未填報'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* CHRONOLOGICAL MOOD HISTORY */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h5 className="text-xs font-black text-slate-800 flex items-center gap-1.5 uppercase tracking-wide">
-                      <Clock className="w-4 h-4 text-indigo-600" />
-                      歷史心情登錄歷程 ({activeStudent.allReports.length} 筆)
-                    </h5>
+                  {/* Top Action Badge */}
+                  <div className="flex items-center gap-2 pr-8 sm:pr-0">
                     {onOpenStudentReport && (
                       <button
                         type="button"
@@ -747,75 +747,158 @@ export const StudentProfiles: React.FC<StudentProfilesProps> = ({
                           onOpenStudentReport(sNo, activeStudent.class, activeStudent.chineseName);
                           setActiveStudent(null);
                         }}
-                        className="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
+                        className="text-xs font-bold text-white bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer transition shadow-xs"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                        開啟雙軌輔導報表
+                        <span>開啟雙軌輔導報表</span>
                       </button>
                     )}
                   </div>
-
-                  {activeStudent.allReports.length === 0 ? (
-                    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 text-center text-xs text-slate-400 font-medium">
-                      該學生目前尚無任何心情填報記錄。
-                    </div>
-                  ) : (
-                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                      {activeStudent.allReports.map((entry, idx) => {
-                        const rawScore = entry.moodScore ?? entry.心情指數;
-                        const score = parseMoodScore(rawScore);
-                        const displayD = getDisplayDate(entry);
-                        const date = displayD !== "INVALID_DATE" ? displayD : (entry.date || entry.日期);
-                        const time = entry.time || entry.時間;
-                        const comment = entry.comment || entry.有事情想向老師分享;
-                        const color = score !== null ? getMoodColor(score) : '#94A3B8';
-
-                        return (
-                          <div
-                            key={idx}
-                            className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-3 flex items-start justify-between gap-3"
-                          >
-                            <div className="space-y-1 flex-1 min-w-0">
-                              <div className="flex items-center gap-2 text-xs">
-                                <span className="font-bold text-slate-700">{date}</span>
-                                {time && <span className="text-[11px] text-slate-400 font-mono">{time}</span>}
-                              </div>
-                              {comment ? (
-                                <p className="text-xs text-slate-800 font-medium italic bg-white p-2 rounded-xl border border-slate-100">
-                                  💬 "{comment}"
-                                </p>
-                              ) : (
-                                <span className="text-[11px] text-slate-400 italic">無文字備註</span>
-                              )}
-                            </div>
-
-                            <div className="shrink-0 text-right">
-                              {score !== null ? (
-                                <span
-                                  className="px-2.5 py-1 rounded-xl text-white font-black text-xs inline-flex items-center gap-1 shadow-3xs"
-                                  style={{ backgroundColor: color }}
-                                >
-                                  <span>{getMoodEmoji(score)}</span>
-                                  <span>{score} 分</span>
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 bg-slate-200 text-slate-600 rounded text-xs font-bold">
-                                  缺席 / NA
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
               </div>
 
+              {/* QUICK STATS CARDS */}
+              <div className="grid grid-cols-3 gap-3 p-3 sm:p-4 bg-slate-50 border-b border-slate-200 shrink-0">
+                <div className="bg-white border border-indigo-100 rounded-2xl p-2.5 sm:p-3 text-center shadow-3xs">
+                  <span className="text-[11px] text-indigo-600 font-bold block">累計登分次數</span>
+                  <span className="text-base sm:text-lg font-black text-indigo-900 mt-0.5 block font-mono">
+                    {activeStudent.allReports?.length || 0} 次
+                  </span>
+                </div>
+                <div className="bg-white border border-emerald-100 rounded-2xl p-2.5 sm:p-3 text-center shadow-3xs">
+                  <span className="text-[11px] text-emerald-600 font-bold block">平均心情指數</span>
+                  <span className="text-base sm:text-lg font-black text-emerald-900 mt-0.5 block font-mono">
+                    {activeStudent.avgScore ? `${activeStudent.avgScore} 分` : '尚無評分'}
+                  </span>
+                </div>
+                <div className="bg-white border border-amber-100 rounded-2xl p-2.5 sm:p-3 text-center shadow-3xs">
+                  <span className="text-[11px] text-amber-600 font-bold block">今日登記狀態</span>
+                  <span className="text-xs font-black text-amber-900 mt-1 block">
+                    {activeStudent.todayEntry 
+                      ? (() => {
+                          const s = parseMoodScore(activeStudent.todayEntry.moodScore ?? activeStudent.todayEntry.心情指數);
+                          return s !== null ? `已登記 (${s}分)` : '已登記 (缺席/NA)';
+                        })()
+                      : '今日未填報'}
+                  </span>
+                </div>
+              </div>
+
+              {/* NAVIGATION TABS: Mood Calendar vs Logs */}
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 sm:px-6 pt-2 bg-slate-100/70 shrink-0">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setProfileModalTab('CALENDAR')}
+                    className={`px-4 py-2 font-black text-xs sm:text-sm rounded-t-2xl border-t-2 border-x-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+                      profileModalTab === 'CALENDAR'
+                        ? 'bg-white border-amber-300 text-amber-950 border-b-2 border-b-white -mb-[2px] shadow-xs'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <Calendar className="w-4 h-4 text-amber-600" />
+                    <span>📅 心情成長月曆 & 走勢</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProfileModalTab('LOGS')}
+                    className={`px-4 py-2 font-black text-xs sm:text-sm rounded-t-2xl border-t-2 border-x-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+                      profileModalTab === 'LOGS'
+                        ? 'bg-white border-indigo-300 text-indigo-950 border-b-2 border-b-white -mb-[2px] shadow-xs'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <Clock className="w-4 h-4 text-indigo-600" />
+                    <span>📋 歷史文字登錄明細 ({activeStudent.allReports?.length || 0})</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* MODAL BODY */}
+              <div className="overflow-y-auto flex-1 p-3 sm:p-5 bg-slate-50/50">
+                {profileModalTab === 'CALENDAR' ? (
+                  <div className="space-y-4">
+                    <ReportCard
+                      reports={reports}
+                      selectedClass={activeStudent.class}
+                      activeStudentNumber={activeStudent.number}
+                      studentName={`${activeStudent.chineseName} (${activeStudent.englishName})`}
+                      showStudentReport={true}
+                      setShowStudentReport={() => {}}
+                      hideToggleButton={true}
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h5 className="text-xs font-black text-slate-800 flex items-center gap-1.5 uppercase tracking-wide">
+                        <Clock className="w-4 h-4 text-indigo-600" />
+                        歷史心情登錄歷程 ({activeStudent.allReports?.length || 0} 筆)
+                      </h5>
+                    </div>
+
+                    {(!activeStudent.allReports || activeStudent.allReports.length === 0) ? (
+                      <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-400 font-medium">
+                        該學生目前尚無任何心情填報記錄。
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {activeStudent.allReports.map((entry: any, idx: number) => {
+                          const rawScore = entry.moodScore ?? entry.心情指數;
+                          const score = parseMoodScore(rawScore);
+                          const displayD = getDisplayDate(entry);
+                          const date = displayD !== "INVALID_DATE" ? displayD : (entry.date || entry.日期);
+                          const time = entry.time || entry.時間;
+                          const comment = entry.comment || entry.有事情想向老師分享;
+                          const color = score !== null ? getMoodColor(score) : '#94A3B8';
+
+                          return (
+                            <div
+                              key={idx}
+                              className="bg-white border border-slate-200/90 rounded-2xl p-3.5 flex items-start justify-between gap-3 shadow-3xs"
+                            >
+                              <div className="space-y-1.5 flex-1 min-w-0">
+                                <div className="flex items-center gap-2 text-xs">
+                                  <span className="font-black text-slate-800 bg-slate-100 px-2 py-0.5 rounded-md">📅 {date}</span>
+                                  {time && <span className="text-[11px] text-slate-400 font-mono">{time}</span>}
+                                </div>
+                                {comment ? (
+                                  <p className="text-xs text-slate-800 font-medium italic bg-amber-50/50 p-2.5 rounded-xl border border-amber-100">
+                                    💬 "{comment}"
+                                  </p>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400 italic">當日未填寫文字留言</span>
+                                )}
+                              </div>
+
+                              <div className="shrink-0 text-right">
+                                {score !== null ? (
+                                  <span
+                                    className="px-2.5 py-1 rounded-xl text-white font-black text-xs inline-flex items-center gap-1 shadow-3xs"
+                                    style={{ backgroundColor: color }}
+                                  >
+                                    <span>{getMoodEmoji(score)}</span>
+                                    <span>{score} 分</span>
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 bg-slate-200 text-slate-600 rounded text-xs font-bold">
+                                    缺席 / NA
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* MODAL FOOTER */}
-              <div className="bg-slate-50 border-t border-slate-200 p-4 flex items-center justify-between">
+              <div className="bg-slate-50 border-t border-slate-200 p-4 flex items-center justify-between shrink-0">
                 <span className="text-xs text-slate-400 font-medium">
-                  天主教善導小學 · 學生個人身心靈健康檔案
+                  天主教善導小學 · 學生個人身心靈健康檔案與心情月曆
                 </span>
                 <button
                   type="button"

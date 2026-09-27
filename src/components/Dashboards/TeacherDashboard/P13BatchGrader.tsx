@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Clock, CheckCircle, ArrowLeft, Users, Sparkles, MessageSquare, Palette } from 'lucide-react';
+import { Clock, CheckCircle, ArrowLeft, Users, Sparkles, MessageSquare, Palette, Lock, Eye, EyeOff, ShieldCheck, X, AlertTriangle } from 'lucide-react';
 import { MOOD_EMOJIS, getMoodColor } from '../../../constants/moodConstants';
 import { formatDateObj } from '../../../utils/dateHelpers';
 import { getPublicAssetUrl } from '../../../utils/assetHelper';
 import { getStudentsByClass, StudentRecord } from '../../../data/studentsRoster';
 import { ClassroomBatchBookExperience } from '../../Portals/ClassroomBatchBookExperience';
+import { db } from '../../../firebase/config';
+import { verifyClassTeacherPassword } from '../../../utils/passwordHashing';
 
 interface P13BatchGraderProps {
   selectedClass: string;
@@ -39,29 +41,55 @@ export const P13BatchGrader: React.FC<P13BatchGraderProps> = ({
     return saved === 'STANDARD' ? 'STANDARD' : 'CARTOON';
   });
 
+  const [pendingClass, setPendingClass] = useState<string | null>(null);
+  const [switchPassword, setSwitchPassword] = useState('');
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const [isVerifyingSwitch, setIsVerifyingSwitch] = useState(false);
+  const [showSwitchPassword, setShowSwitchPassword] = useState(false);
+
   const handleSwitchMode = (mode: 'CARTOON' | 'STANDARD') => {
     setDisplayMode(mode);
     localStorage.setItem('gccps_batch_display_mode', mode);
   };
 
-  if (displayMode === 'CARTOON') {
-    return (
-      <ClassroomBatchBookExperience
-        selectedClass={selectedClass}
-        setSelectedClass={setSelectedClass}
-        ALL_CLASSES={ALL_CLASSES}
-        batchScores={batchScores}
-        handleP13CellGradeChange={handleP13CellGradeChange}
-        handleP13CellCommentChange={handleP13CellCommentChange}
-        handleP13BatchSubmit={handleP13BatchSubmit}
-        isP13Saved={isP13Saved}
-        loading={loading}
-        setViewState={setViewState}
-        onSwitchToStandard={() => handleSwitchMode('STANDARD')}
-        reports={reports}
-      />
-    );
-  }
+  const handleRequestChangeClass = (newCls: string) => {
+    if (!newCls || newCls === selectedClass) return;
+    if (selectedClass === 'GCCPS') {
+      setSelectedClass?.(newCls);
+      return;
+    }
+    setPendingClass(newCls);
+    setSwitchPassword('');
+    setSwitchError(null);
+    setShowSwitchPassword(false);
+  };
+
+  const handleConfirmSwitchClass = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingClass) return;
+    setIsVerifyingSwitch(true);
+    setSwitchError(null);
+    try {
+      const res = await verifyClassTeacherPassword(pendingClass, switchPassword, db);
+      if (!res.success) {
+        setSwitchError(res.error || '密碼不正確！');
+        return;
+      }
+      setSelectedClass?.(pendingClass);
+      setPendingClass(null);
+      setSwitchPassword('');
+    } catch (err: any) {
+      setSwitchError('驗證失敗，請檢查網路連線');
+    } finally {
+      setIsVerifyingSwitch(false);
+    }
+  };
+
+  const handleCancelSwitchClass = () => {
+    setPendingClass(null);
+    setSwitchPassword('');
+    setSwitchError(null);
+  };
 
   const todayStr = formatDateObj(new Date());
 
@@ -115,24 +143,54 @@ export const P13BatchGrader: React.FC<P13BatchGraderProps> = ({
   };
 
   return (
-    <motion.div 
-      key="teacher_batch_insert"
-      initial={{ opacity: 0, scale: 0.98 }} 
-      animate={{ opacity: 1, scale: 1 }} 
-      exit={{ opacity: 0, scale: 1.02 }} 
-      transition={{ duration: 0.2 }}
-      className="space-y-6 font-sans max-w-6xl mx-auto"
-    >
+    <>
+      {displayMode === 'CARTOON' ? (
+        <ClassroomBatchBookExperience
+          selectedClass={selectedClass}
+          setSelectedClass={handleRequestChangeClass}
+          ALL_CLASSES={ALL_CLASSES}
+          batchScores={batchScores}
+          handleP13CellGradeChange={handleP13CellGradeChange}
+          handleP13CellCommentChange={handleP13CellCommentChange}
+          handleP13BatchSubmit={handleP13BatchSubmit}
+          isP13Saved={isP13Saved}
+          loading={loading}
+          setViewState={setViewState}
+          onSwitchToStandard={() => handleSwitchMode('STANDARD')}
+          reports={reports}
+        />
+      ) : (
+        <motion.div 
+          key="teacher_batch_insert"
+          initial={{ opacity: 0, scale: 0.98 }} 
+          animate={{ opacity: 1, scale: 1 }} 
+          exit={{ opacity: 0, scale: 1.02 }} 
+          transition={{ duration: 0.2 }}
+          className="space-y-6 font-sans max-w-6xl mx-auto"
+        >
       {/* NAVIGATION BAR */}
       <div className="flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => setViewState ? setViewState('STUDENT_LOGIN') : window.history.back()}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-indigo-600 bg-white border border-slate-200 px-3.5 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>返回學生終端 (Student Terminal)</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setViewState ? setViewState('STUDENT_LOGIN') : window.history.back()}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-indigo-600 bg-white border border-slate-200 px-3.5 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>返回登入 (Login)</span>
+          </button>
+          {setViewState && (
+            <button
+              type="button"
+              onClick={() => setViewState('TEACHER_DASHBOARD')}
+              className="inline-flex items-center gap-1.5 text-xs font-black text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3.5 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
+              title="前往班主任心靈關懷控制台 (Teacher Terminal)"
+            >
+              <span>💻</span>
+              <span>班主任控制台 (Teacher Terminal)</span>
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center gap-2.5">
           <button
@@ -179,7 +237,7 @@ export const P13BatchGrader: React.FC<P13BatchGraderProps> = ({
             {setSelectedClass && ALL_CLASSES && (
               <select
                 value={selectedClass}
-                onChange={(e) => setSelectedClass(e.target.value)}
+                onChange={(e) => handleRequestChangeClass(e.target.value)}
                 className="bg-indigo-50 border border-indigo-200 text-indigo-900 text-sm font-black rounded-xl px-3 py-1.5 focus:ring-2 focus:ring-indigo-300 focus:outline-none cursor-pointer"
               >
                 <optgroup label="初小 (P.1 - P.3)">
@@ -214,6 +272,10 @@ export const P13BatchGrader: React.FC<P13BatchGraderProps> = ({
                 <span>班級今日平均心情：<strong className="text-emerald-600 font-black">{avgScore} 分</strong></span>
               </>
             )}
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>⚡ 每次評分即時自動同步至雲端</span>
+            </span>
           </div>
         </div>
       </div>
@@ -226,7 +288,7 @@ export const P13BatchGrader: React.FC<P13BatchGraderProps> = ({
             disabled={loading}
             className="w-full md:w-auto bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white font-black text-sm px-6 py-3 rounded-xl transition-all shadow-md hover:shadow-lg hover:scale-102 cursor-pointer flex items-center justify-center gap-2"
           >
-            <span>{loading ? "正在保存中..." : `💾 儲存並同步 ${selectedClass} 班分數與留言`}</span>
+            <span>{loading ? "正在保存中..." : `💾 確認全班同步完成 (${selectedClass} 班)`}</span>
           </button>
         </div>
       </div>
@@ -321,8 +383,14 @@ export const P13BatchGrader: React.FC<P13BatchGraderProps> = ({
                       <span className="text-[10px] font-mono font-bold text-slate-400 bg-slate-100 px-1.5 py-0.2 rounded">
                         {student.studentId}
                       </span>
-                      <span className={`text-[10px] font-bold ${recordExists ? 'text-emerald-600' : isScoreEntered ? 'text-indigo-600' : 'text-slate-400'}`}>
-                        {recordExists ? '✓ 今日已存檔' : isScoreEntered ? '● 已點選未儲存' : '○ 尚未登記'}
+                      <span className={`text-[10px] font-bold flex items-center gap-1 ${recordExists || isScoreEntered ? 'text-emerald-600' : 'text-slate-400'}`}>
+                        {recordExists ? (
+                          <><span>✓</span><span>雲端已同步</span></>
+                        ) : isScoreEntered ? (
+                          <><span>⚡</span><span>正在即時同步...</span></>
+                        ) : (
+                          <><span>○</span><span>尚未登記</span></>
+                        )}
                       </span>
                     </div>
                   </div>
@@ -413,5 +481,102 @@ export const P13BatchGrader: React.FC<P13BatchGraderProps> = ({
         </div>
       </div>
     </motion.div>
+      )}
+
+      {/* CLASS SWITCH PASSWORD VERIFICATION MODAL */}
+      {pendingClass && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <motion.div
+            initial={{ scale: 0.95, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.95, opacity: 0 }}
+            className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl border border-slate-200 relative"
+          >
+            <button
+              type="button"
+              onClick={handleCancelSwitchClass}
+              className="absolute right-4 top-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-11 h-11 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-700">
+                <Lock className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="text-lg font-black text-slate-900">
+                  切換至 {pendingClass} 班
+                </h4>
+                <p className="text-xs font-bold text-slate-500">
+                  需要驗證 {pendingClass} 班安全密碼
+                </p>
+              </div>
+            </div>
+
+            {switchError && (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-bold text-red-800 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <span>{switchError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmSwitchClass} className="space-y-4">
+              <div>
+                <label className="block text-xs font-black text-slate-700 mb-1.5 flex items-center justify-between">
+                  <span>班級安全密碼 (Class Password)</span>
+                  <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                    🔒 班級專屬安全密碼
+                  </span>
+                </label>
+                <div className="relative">
+                  <input
+                    type={showSwitchPassword ? 'text' : 'password'}
+                    autoFocus
+                    required
+                    value={switchPassword}
+                    onChange={(e) => {
+                      setSwitchPassword(e.target.value);
+                      setSwitchError(null);
+                    }}
+                    placeholder={`請輸入 ${pendingClass} 班安全密碼`}
+                    className="w-full h-11 pl-3.5 pr-11 border-2 border-slate-200 focus:border-amber-500 rounded-xl font-mono text-sm font-bold text-slate-800 bg-white focus:ring-2 focus:ring-amber-200 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSwitchPassword(!showSwitchPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                  >
+                    {showSwitchPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium mt-1.5 flex items-center gap-1.5">
+                  <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                  <span>請輸入學校配置之班級專屬安全密碼；若忘記密碼請聯絡系統管理員。</span>
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={handleCancelSwitchClass}
+                  className="flex-1 h-11 bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-xs rounded-xl transition-all cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={isVerifyingSwitch || !switchPassword.trim()}
+                  className="flex-1 h-11 bg-amber-500 hover:bg-amber-600 disabled:bg-slate-300 text-white font-black text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>{isVerifyingSwitch ? '驗證中...' : '確認切換'}</span>
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        </div>
+      )}
+    </>
   );
 };

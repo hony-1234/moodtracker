@@ -159,7 +159,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               title="返回善導校園探索地圖"
             >
               <ArrowLeft className="w-3.5 h-3.5 stroke-[2.5] group-hover:-translate-x-0.5 transition-transform" />
-              <span>返回校園地圖</span>
+              <span>🗺️ 返回校園地圖</span>
             </button>
           )}
 

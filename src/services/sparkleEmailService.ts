@@ -12,7 +12,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { sendGmail } from '../firebase/services';
-import { buildDailyMorningReportHtml, DailyMorningReport } from './geminiSparkService';
+import { buildDailyMorningReportHtml, DailyMorningReport, AttentionCase } from './geminiSparkService';
 
 export interface SparkleEmailConfig {
   enabled: boolean;
@@ -375,6 +375,61 @@ export const getSampleDailyMorningReport = (): DailyMorningReport => {
     }
   ];
 
+  const attentionCases: AttentionCase[] = [
+    {
+      class: '5A',
+      studentNo: '12',
+      chineseName: '張子朗',
+      englishName: 'Cheung Tsz Long',
+      studentId: 'gccps_5a_12',
+      currentMood: 5,
+      category: 'TALK_TO_TEACHER',
+      categoryLabel: '💬 想找班主任傾訴',
+      reason: '學生主動表達想找老師或班主任傾訴心事',
+      comment: '老師，我可唔可以小息搵你傾偈？有些事想同你講。',
+      aiSuggestedAction: '學生主動尋求師長傾訴，請班主任於小息或午膳預留 5-10 分鐘溫暖傾聽其心聲。'
+    },
+    {
+      class: '6B',
+      studentNo: '18',
+      chineseName: '李穎欣',
+      englishName: 'Lee Wing Yan',
+      studentId: 'gccps_6b_18',
+      currentMood: 4,
+      category: 'STRESS',
+      categoryLabel: '💛 學業/身心壓力',
+      reason: '反映學業測驗/功課繁重或身心疲憊壓力',
+      comment: '功課好多，壓力有d大，就快考試好驚考得唔好，尋晚瞓唔著好攰。',
+      aiSuggestedAction: '建議班主任肯定學生努力，指導時間管理與睡眠放鬆技巧（4Rs Rest & Relaxation）。'
+    },
+    {
+      class: '4C',
+      studentNo: '05',
+      chineseName: '陳心怡',
+      englishName: 'Chan Sum Yi',
+      studentId: 'gccps_4c_05',
+      currentMood: 4,
+      category: 'FRIENDSHIP',
+      categoryLabel: '🤝 朋友/同儕相處',
+      reason: '提及同儕摩擦、朋友爭執或孤單人際困惑',
+      comment: '同最好嘅朋友嘈交，佢今日完全唔理我，冇人同我玩好孤單。',
+      aiSuggestedAction: '同儕爭執影響情緒，班主任可於課間觀察兩人互動，適時扮演協調溝通橋樑。'
+    },
+    {
+      class: '3A',
+      studentNo: '22',
+      chineseName: '劉浩天',
+      englishName: 'Lau Ho Tin',
+      studentId: 'gccps_3a_22',
+      currentMood: 5,
+      category: 'FAMILY',
+      categoryLabel: '🏡 家庭/生活關懷',
+      reason: '提及家庭糾紛、被責罵或想家生活瑣事',
+      comment: '尋晚爸爸媽媽成日大聲嘈交鬧我，屋企好嘈好煩，好想媽媽抱我。',
+      aiSuggestedAction: '學生受家庭氣氛困擾，請班主任於課餘予以安全感支持與關切，必要時留意後續表現。'
+    }
+  ];
+
   const priorityStudents = [
     ...seriousCases.map(sc => ({
       class: sc.class,
@@ -412,6 +467,7 @@ export const getSampleDailyMorningReport = (): DailyMorningReport => {
     overallSchoolAvgMood: 8.4,
     highRiskCount: seriousCases.length,
     consecutiveLowCount: consecutiveLowStudents.length,
+    attentionCount: attentionCases.length,
     gradeStats: [
       { grade: 'P.1', totalSubmissions: 68, avgMood: 8.8, lowMoodCount: 1 },
       { grade: 'P.2', totalSubmissions: 72, avgMood: 8.6, lowMoodCount: 0 },
@@ -424,16 +480,19 @@ export const getSampleDailyMorningReport = (): DailyMorningReport => {
     unsubmittedClasses: unsubmitted,
     consecutiveLowStudents,
     seriousCases,
+    attentionCases,
     priorityStudents,
-    executiveSummary: '今日全校整體心靈幸福指數維持在 8.4 分（滿分 10 分）之優良水位。初小年級（P.1-P.3）整體精神充沛，充滿校園活力；高小年級整體情緒穩定。全校共標記 2 名需即時關懷的當日嚴重個案及 1 名連續 3 個上課日自評低於 3 分同學，輔導團隊與班主任已啟動晨間優先關顧機制。',
+    executiveSummary: '今日全校整體心靈幸福指數維持在 8.4 分（滿分 10 分）之優良水位。初小年級（P.1-P.3）整體精神充沛，充滿校園活力；高小年級整體情緒穩定。全校共標記 2 名需即時關懷的當日嚴重個案、4 位需要關注/溫馨身心關懷同學（涵蓋學業壓力、同儕相處、家庭生活及想找老師傾訴），以及 1 名連續 3 個上課日自評低於 3 分同學，輔導團隊與班主任已啟動晨間分級關顧機制。',
     keyObservations: [
       '全校 23 個班級中已有 20 班完成今日簽到，尚有 1B, 3B, 5B 班待完成。',
       '標記出 6C 班黃同學之家庭重大喪親事件及 1A 班林同學受傷情況，已立即通報第一線教職員。',
+      '標記出 4 位需要關注名冊同學：涵蓋壓力、同儕摩擦、家庭情緒及主動尋求班主任傾訴，供班主任進行小息溫暖陪伴。',
       '全校未通報重大集體情緒異常，整體校園心理防護網運作穩健有效。'
     ],
     priorityInterventions: [
       '請 6C 班主任與駐校社工於第一小息前完成對黃同學的哀傷陪伴與傾聽。',
       '請 1A 班主任檢視林同學傷口，並聯繫校務處與家長關心身心狀況。',
+      '請 5A、6B、4C、3A 班主任於小息抽空向需要關注名冊的 4 位同學給予溫暖關懷與傾聽。',
       '請 1B、3B、5B 班主任於晨會時段提醒學生登入花園完成心靈簽到。'
     ],
     status: 'generated'

@@ -20,9 +20,9 @@ export interface GeminiConfig {
 export const DEFAULT_GEMINI_CONFIG: GeminiConfig = {
   apiKey: (import.meta as any).env?.VITE_GEMINI_API_KEY || '',
   modelName: 'gemini-2.5-flash',
-  autoMorningSend: true,
+  autoMorningSend: false, // Temporarily disabled per user request
   morningSendTime: '09:00',
-  autoAfternoonSend: true,
+  autoAfternoonSend: false, // Temporarily disabled per user request
   afternoonSendTime: '13:00',
   onlySchoolDays: true,
   recipients: [
@@ -84,6 +84,22 @@ export interface SeriousCase {
   aiSuggestedAction: string;
 }
 
+export type AttentionCategory = 'STRESS' | 'FRIENDSHIP' | 'FAMILY' | 'TALK_TO_TEACHER';
+
+export interface AttentionCase {
+  class: string;
+  studentNo: string;
+  chineseName: string;
+  englishName: string;
+  studentId: string;
+  currentMood: number;
+  category: AttentionCategory;
+  categoryLabel: string;
+  reason: string;
+  comment: string;
+  aiSuggestedAction?: string;
+}
+
 export interface GradeStat {
   grade: string;
   totalSubmissions: number;
@@ -101,11 +117,13 @@ export interface DailyMorningReport {
   overallSchoolAvgMood: number;
   highRiskCount: number;
   consecutiveLowCount: number;
+  attentionCount?: number;
   gradeStats: GradeStat[];
   classStats: ClassStat[];
   unsubmittedClasses: string[];
   consecutiveLowStudents: ConsecutiveLowCase[];
   seriousCases: SeriousCase[];
+  attentionCases?: AttentionCase[];
   priorityStudents: StudentCarePriority[];
   executiveSummary: string;
   keyObservations: string[];
@@ -460,20 +478,64 @@ export async function generateDailyMorningReport(
     lowMoodCount: gradeMap[grade].lowCount
   }));
 
-  // 4. Serious cases for the day (當日嚴重個案 - 嚴格僅列出有危險言論/字詞之個案，不因單純低分而列入)
-  const seriousCases: SeriousCase[] = [];
-  const seenSeriousKeys = new Set<string>();
-  const targetRecords = todayReports;
-
+  // 1. Alarming Crisis Comments (Life safety, severe self-harm, serious violence, sudden severe bereavement, emergency hospitalization)
   const isDangerousCrisisComment = (text: string, nlpResult: any): boolean => {
     if (!text || !text.trim()) return false;
     const clean = text.trim();
-    // Exclude harmless colloquial usages like "笑死" unless self-harm keywords co-occur
-    if (/笑死/.test(clean) && !/(想死|自殺|自殘|跳樓|割腕)/.test(clean)) return false;
-    if (nlpResult && (nlpResult.level === 'red' || nlpResult.category === 'family_crisis' || nlpResult.category === 'mental_health' || nlpResult.category === 'bullying')) return true;
-    const dangerRegex = /(自殺|自残|自殘|跳樓|跳楼|割腕|割手|鎅手|上吊|吊頸|尋死|寻死|想死|想消失|離開世界|不想活|不想生存|活著沒意思|傷害自己|做傻事|殺|斬|揍死|打死|弄死|同歸於盡|帶刀|帶槍|流血|流曬血|骨折|急症室|去醫院|叫白車|救護車|家暴|虐待|虐打|被打|打我|非禮|性侵|恐嚇|勒索|欺凌|死|去世|過世|離世|喪親|過身|出殯|喪禮|入院|住院|在醫院|在医院|進ICU|做手術|病重|病危|中風|癌症|心臟病|好大壓力|壓力好大|爆煲|崩潰|頂唔順|頂唔住|成日喊|失眠|very stressed|stressed out|hospitalized|in hospital|mental breakdown|壓力.*大|有.*壓力|stressed)/i;
-    return dangerRegex.test(clean);
+
+    // Exclude harmless colloquial venting words like "煩死", "笑死", "攰死", "累死", "熱死" UNLESS true crisis keywords co-occur
+    const isColloquialHyperbole = /(煩死|笑死|攰死|累死|熱死|凍死|冷死|激死|悶死|驚死|餓死)/.test(clean) &&
+      !/(想死|去死|自殺|自殘|跳樓|割腕|割手|傷害自己|結束生命|尋死|死咗佢算)/.test(clean);
+    if (isColloquialHyperbole) return false;
+
+    if (nlpResult && nlpResult.level === 'red') return true;
+
+    // Genuine Bereavement (Relative + died/passed away)
+    const bereavementRegex = /(爺爺|爷爷|公公|婆婆|嫲嫲|外公|外婆|阿爺|阿爷|阿公|阿婆|阿嫲|爸爸|媽媽|妈妈|父親|母亲|母親|親人|屋企人|家人|寵物|狗|貓).*(過身|過世|去世|離世|走咗|走左|唔喺度|不在了|死咗|死了|病逝|因病去世|出殯|喪禮|做白事)/i;
+    if (bereavementRegex.test(clean)) return true;
+
+    const standaloneBereavement = /(喪親|痛失親人|痛失家人|出殯|喪禮|做白事|告別式|設靈)/;
+    if (standaloneBereavement.test(clean)) return true;
+
+    // Family Emergency Hospitalisation
+    const familyHospitalization = /(爺爺|爷爷|公公|婆婆|嫲嫲|外公|外婆|阿爺|阿爷|阿公|阿婆|阿嫲|爸爸|媽媽|妈妈|父親|母亲|母親|親人|屋企人|家人).*(入院多天|入院|住院|進醫院|進了醫院|入急症室|急症室|救護車送院|叫白車|進ICU|入ICU|做手術|動手術|病危|病重|昏迷|骨折送院)/i;
+    if (familyHospitalization.test(clean)) return true;
+
+    // Severe Physical Trauma / Bleeding
+    const severeTrauma = /(傷口流血|流血不止|流曬血|流很多血|頭破血流|割傷好深|嚴重骨折|骨折送院|撞到頭好暈|縫針)/;
+    if (severeTrauma.test(clean)) return true;
+
+    // Explicit Suicide / Self-Harm / Extreme Violence / Youth Crisis
+    const alarmingRegex = /(自殺|自残|自殘|跳樓|跳楼|割腕|割手|鎅手|界手|𠝹手|劃手|割脈|改花刀|自殘放血|抓傷自己|放血|上吊|吊頸|尋死|寻死|想死|想消失|離開世界|不想活|不想生存|活著沒意思|活着沒意思|做人無意義|做人冇意義|做人無意思|唔想做人|好想上岸|想解脫|想去另一個世界|去遠方|終點站|世界清空|去天國|再見世界|希望下輩子|下輩子做|下世做|下世不想做人|好想跳下去|由天台跳|好想衝落去|衝落馬路|衝出馬路|被車撞死|傷害自己|做傻事|想結束生命|生無可戀|死咗佢算|死左佢算|死咗更好|吞成樽|食成樽|食過量藥物|\bOD\b|overdose|殺|斬|揍死|打死|弄死|同歸於盡|帶刀|帶槍|家暴|虐待|虐打|被打|打我|非禮|性侵|恐嚇|勒索|\b(kms|kill myself|kill my self|commit suicide|end my life|end it all|take my own life|want to die|wanna die|better off dead|wish i was dead|wish i never existed|hate being alive|slit wrist|cut myself|cutting myself|overdose|abuse|sexual assault|passed away|in ICU|critical condition)\b)/i;
+    return alarmingRegex.test(clean);
   };
+
+  // 2. Attention Categories Regexes (Non-alarming: Talk to teacher, Stress, Friendship, Family)
+  const talkToTeacherRegex = /(心[裏裡]有[事話]|想向?老師分享|想同?老師講|想告訴老師|告訴老師|話[畀俾]老師知|話[畀俾]班主任知|同老師分享|想同|想搵|想找|想同埋|希望能同|好想同|求|請).*(班主任|老師|老师|班導|社工|miss|sir|輔導員)?.*(傾|講|讲|傾偈|傾計|傾訴|傾下|聊|談|谈|傾談|分享|訴說|求助|告訴|话知|話知)|(想搵|想找|想見|想见).*(班主任|社工|輔導老師)|(有嘢想同|有野想同|有事想同|有心事想同|心裡有話想同|心里有话想同|心裡有事想告訴|心里有事想告诉).*(老師|老师|班主任|社工)?|(老師|老师|班主任|社工).*(可唔可以|可不可以|能不能|得唔得閒|得唔得空|有冇時間|有沒有時間).*(搵我|找我|傾下|聊聊|聽我講|听我讲)|(想有人聽我講|想找人傾|想搵人傾|需要人陪|想找人聊聊|好想搵人傾)|(想傾訴|有心事想講)|\b(want to talk to teacher|talk with teacher|talk to class teacher|need teacher's help|talk to social worker|want someone to talk to|talk to miss|talk to sir)\b/i;
+
+  const friendshipRegex = /(拉黑|被拉黑|封鎖|被封鎖|闺蜜|閨蜜|同桌荒謬|同學笑我|被同學笑|被同學排擠|俾人笑|比人笑|俾同學笑|俾人指住笑|成班笑我|玩鳩我|笑鳩我|被玩|玩謝|俾人玩|被整|捉弄|捉弄我|整蠱|整蠱我|怪我|玩遊戲怪我|玩遊戲.*輸了|同伴排斥|欺凌|孤立|孤單|好寂寞|被孤立|嘈交|鬧交|吵架|不和|排擠|唔同我玩|唔理我|唔同我講野|唔同我講嘢|唔同我做朋友|冇朋友|無朋友|冇人同我玩|冇人理我|冇人想同我一組|無人想同我一組|落單|同朋友嘈|爭執|冷戰|吵架了|絕交|疏遠|開名|公審|放上網|放上ig|放上threads|ig story公審|threads爆料|起底|人肉搜索|小圈子|被小圈子|踢出群|踢出grp|踢出group|del friend|unfriend|block我|講我壞話|背後唱我|背後話我|造謠|生事|屈我|冤枉我|無辜被鬧|搶我野|丟我書包|撕我簿|整爛我野|整污糟我|藏我鞋|藏我水樽)|\b(blocked me|argue with friend|fight with friend|friend ignore me|no friends|lonely|nobody to play with|left out|quarrel with classmate|bullied|bully|bullying|make fun of me|laugh at me|ganging up on me|extort|harass|cyberbully|cyberbullying|doxxed|doxing|spread rumors|talk behind my back|excluded me|kicked out of the group)\b/i;
+
+  const familyRegex = /(家人身體不適|爺爺唔舒服|親人病|家人病|屋企人生病|中上被媽媽罵|被媽媽罵|被爸爸罵|被阿媽鬧|被阿爸鬧|爸爸鬧|媽媽鬧|父母鬧|家暴|嘈交|鬧交|吵架|鬧我|打我|罵我|家庭糾紛|想家|想媽媽|想爸爸|屋企好煩|家庭壓力|離婚|分居|爸媽吵架|父母吵架|父母鬧交|爸媽鬧交|阿爸阿媽|被父母打|俾阿媽打|俾阿爸打|被爸爸打|被媽媽打|藤條|衣架打|藤條燜豬肉|趕我出家門|趕我出屋企|鎖喺門外|鎖在門外|唔俾我入屋|不讓我進家門|離家出走|想離家出走|唔要我|送我走|無人要我|說我是累贅|掟野|摔東西|打交報警)|\b(scolded by mom|scolded by dad|parents fighting|family problem|miss my mom|miss my dad|parents quarrel|kicked out of house|hit me with hanger|run away from home)\b/i;
+
+  const stressRegex = /(壓力有[d啲]|好大壓力|好有壓力|好受壓|超大壓力|幾大壓力|幾有壓力|好大壓迫|好辛苦|好攰|好累|太累|太累了|好倦|好疲憊|好疲倦|太疲倦|極度疲倦|身心疲倦|特別疲倦|疲勞|讀書壓力|學業壓力|考試壓力|測驗壓力|功課壓力|默書壓力|升中壓力|好驚考試|失眠|瞓唔著|訓唔著|訓唔到|瞓唔到|瞓得唔好|訓得唔好|好壓抑|好崩潰|情緒低落|好難受|好沮喪|好心煩|好煩躁|壓力很大|壓力好大|有壓力|壓力大|壓力，+大|默書|dict|dictation|默寫|溫默書|怕默書|不想溫默書|不想默書|怕dict|要dict|聽日dict|今日dict|明天就dict|明天要默書|今日英文默書|英文默書|中文默書|考默書|呈分試|考呈分試|不想考呈分試|溫書溫到|溫唔切|溫唔入腦|考唔好|考試好驚|好緊張|10分緊張|好緊張呀|十分緊張|緊張到|預備默書|好多功課|很多功課|好多工課|做唔切功課|欠功課|欠帶功課|忘記帶手冊|忘記帶功課|補習好忙|唔想補習|不想補習|去補習|要補習|補課|我唔想補課|不想補課|要補課|托管|學琴|冇得瞓|唔夠時間|趕唔切|趕功課|時間唔夠|眼瞓|眼訓|好眼瞓|好眼訓|唔夠瞓|未瞓夠|冇瞓|沒有睡好|沒有睡飽|好困|很困|很累|我好累|好emo|超級emo|超emo|突然emo|放負|負能量爆棚|好灰|灰到爆|灰到盡頭|灰爆|破防|徹底破防|精神內耗|內耗|厭世|好厭世|厭世臉|擺爛|躺平|人生好難|活著好累|做人好累|做人好難|生無可戀|爆掣|爆g|short咗|個腦hang咗|個腦爆咗|hang機|癲咗|就快癲|精神錯亂|想自閉|自閉|摺埋|想摺埋|匿喺房|不想面對|想逃避|見家長|被見家長|召見家長|驚見家長|罰企|罰企成堂|罰抄|罰留堂|留堂|放學留堂|留堂做功課|記缺點|記大過|記小過|記黑點|記名|照肺|被照肺|被主任鬧|踢出校|留班|好驚留班|留級|沒收手機|沒收手冊|收左我部電話|肥佬|不及格|唔合格|(?<!\d)0分|零分|食蛋|捧蛋|跌band|落band|驚入band 3|派唔到好中學|操卷|做卷|考衰咗|考爛咗|搞砸咗|腦閉塞|唔敢俾家長睇|唔敢俾阿媽簽名|家長簽名|對唔住父母|改分數|生病|生病了|感冒|感冒了|喉嚨.*不適|喉嚨痛|頭痛|頭暈|有一點頭暈|肚痛|胃痛|嘔|發燒|腳扭傷|扭傷了|拉傷了|隻腳受傷|傷口|我的手|沒有外套|無外套|好凍|無食早餐|未食早餐|好肚餓|冇早餐食|很不舒服|唔舒服|身體不適|不想上課|不想返學|不想開學|還沒放假|不想去|煩死了|idk bruh|punishment|早會答錯問題)|\b(stressed|stressful|under pressure|overwhelmed|breakdown|can't cope|too much homework|tired of studying|feeling stressed|exam stress|afraid of dictation|scared of dictation|nervous about dictation|dictation stress|test stress|afraid of exam|forget to do homework|learning centre|cram school|exhausting schedule|so tired|sleepy|feel exhausted|haven't slept|not enough sleep|very tired|feel sick|feeling sick|sick|injured|headache|stomachache|fever|mental boom|burnt out|burnout|feeling numb|existential dread|can't function|drowning in sadness|detention|failed test|failed exam|fail exam|fail dictation|grounded|scolded by teacher|academic burnout)\b/i;
+
+  const isPositiveComment = (text: string, score: number): boolean => {
+    if (score >= 7) {
+      if (/(100分|好開心|很開心|开心|超開心|太開心|happy|birthday|生日|旅行|好玩|美食|大滿足|好有成就|不用上補習班|早走.*玩手機|中了大獎|謝謝老師|美味|滿意)/i.test(text)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const isStressNegated = (text: string): boolean => {
+    return /(冇|无|無|没有|沒有|唔覺|不覺得|唔算|不算是|不算|免受).*(壓力|压力|stress)|(壓力|压力|stress).*(不大|唔大|不高|唔高|唔算大|唔算好大|不嚴重|唔嚴重|唔多|不多|減退|減輕|減壓|缓解|舒緩|放鬆|完全無|完全冇)|\b(no|not|without|never|zero)\s+(much\s+)?(stress|pressure|stressed)\b/i.test(text);
+  };
+
+  // 4. Serious cases for the day (當日緊急高危個案 - 嚴格僅列出高危危機言論/字詞之個案)
+  const seriousCases: SeriousCase[] = [];
+  const seenSeriousKeys = new Set<string>();
+  const targetRecords = todayReports;
 
   targetRecords.forEach(r => {
     const cls = String(r.class || r.班別 || '').trim().toUpperCase();
@@ -486,7 +548,7 @@ export async function generateDailyMorningReport(
     const comment = String(r.comment || r.有事情想向老師分享 || r.學生留言 || '').trim();
     const nlp = analyzeTextNlp(comment);
 
-    // CRITICAL USER REQUIREMENT: Only show students with dangerous comments or mental health / family crisis concerns
+    // CRITICAL REQUIREMENT: Only show students with truly dangerous crisis comments (suicide, extreme violence, death, trauma)
     if (!isDangerousCrisisComment(comment, nlp)) {
       return;
     }
@@ -498,28 +560,18 @@ export async function generateDailyMorningReport(
     const studentId = roster?.studentId || r.studentId || '';
 
     let reason = '';
-    let urgency: 'CRITICAL' | 'ATTENTION' = 'CRITICAL';
     if (nlp.level === 'red') {
-      reason = `🚨 觸發紅色高危言論 (${nlp.matchedRuleSummary || '敏感詞識別'})`;
-      urgency = 'CRITICAL';
-    } else if (nlp.category === 'family_crisis' || /(入院|住院|在醫院|在医院|急症|ICU|手術|病重|病危|癌症|中風|hospital|surgery)/i.test(comment)) {
-      reason = `🏥 親友健康/重大變故 (住院、急症或重病)`;
-      urgency = 'ATTENTION';
+      reason = `🚨 觸發紅色高危言論 (${nlp.matchedRuleSummary || '重大危機識別'})`;
     } else if (/(死|去世|過世|離世|喪親|過身|出殯|喪禮|passed away)/i.test(comment)) {
       reason = `🕊️ 特殊身心/家庭重大事件 (喪親哀傷留言)`;
-      urgency = 'ATTENTION';
-    } else if (nlp.category === 'mental_health' || /(好大壓力|壓力好大|爆煲|崩潰|頂唔順|頂唔住|成日喊|失眠|very stressed|stressed out|breakdown|壓力.*大|有.*壓力)/i.test(comment)) {
-      reason = `💛 身心健康/壓力關注 (受壓或情緒起伏)`;
-      urgency = 'ATTENTION';
-    } else if (/(流血|流曬血|受傷|骨折|急症室|去醫院|叫白車|救護車)/.test(comment)) {
-      reason = `🩹 身體傷痛/意外事故受傷 (學生留言反映)`;
-      urgency = 'ATTENTION';
+    } else if (/(入院|住院|在醫院|在医院|急症|ICU|手術|病重|病危|中風|hospital|surgery)/i.test(comment)) {
+      reason = `🏥 親友健康/重大變故 (住院、急症或重病)`;
+    } else if (/(流血|流曬血|受傷|骨折|急症室|叫白車|救護車)/.test(comment)) {
+      reason = `🩹 身體傷痛/意外事故受傷 (急症處理關注)`;
     } else if (/(被打|打我|家暴|虐待|虐打|非禮|性侵|恐嚇|勒索|欺凌|bully)/i.test(comment)) {
-      reason = `⚠️ 疑似霸凌或暴力傷害 (學生留言反映)`;
-      urgency = 'CRITICAL';
+      reason = `⚠️ 疑似霸凌或暴力傷害 (即時保護)`;
     } else {
-      reason = `⚠️ 身心健康或言論關懷警示`;
-      urgency = 'ATTENTION';
+      reason = `🚨 重大身心或言論危機`;
     }
 
     seriousCases.push({
@@ -530,15 +582,128 @@ export async function generateDailyMorningReport(
       studentId,
       currentMood: score > 0 ? score : 1,
       reason,
-      urgency,
+      urgency: 'CRITICAL',
       comment,
-      aiSuggestedAction: ''
+      aiSuggestedAction: '高危緊急！請班主任與駐校社工於第一小息展開 1 對 1 溫暖面談，啟動危機支援與跟進機制。'
     });
   });
 
-  seriousCases.sort((a, b) => {
-    if (a.urgency === 'CRITICAL' && b.urgency !== 'CRITICAL') return -1;
-    if (a.urgency !== 'CRITICAL' && b.urgency === 'CRITICAL') return 1;
+  seriousCases.sort((a, b) => a.currentMood - b.currentMood);
+
+  // 4b. Attention cases for the day (今日需要關注／溫馨關懷名冊 - 壓力、朋友、家庭、想同班主任傾訴)
+  const attentionCases: AttentionCase[] = [];
+  const seenAttentionKeys = new Set<string>();
+
+  targetRecords.forEach(r => {
+    const cls = String(r.class || r.班別 || '').trim().toUpperCase();
+    const sNo = String(r.studentNumber || r.學號 || '').trim();
+    if (!cls || !sNo) return;
+    const key = `${cls}_${sNo}`;
+    if (seenSeriousKeys.has(key) || seenAttentionKeys.has(key)) return;
+
+    const score = parseInt(r.moodScore || r.心情指數 || '0', 10);
+    const comment = String(r.comment || r.有事情想向老師分享 || r.學生留言 || '').trim();
+    if (!comment) return;
+
+    // CRITICAL USER DIRECTIVE: Do not include the exact quote "今天感覺有些疲倦" in the detection system
+    // because it is one of the canned comments that students can just press to input in the student terminal
+    const isExactCannedFatigue = /^(😴\s*)?今天感覺有些疲倦(\s*😴)?[\s,.，。~！!x0-9zZ]*$/i.test(comment.trim());
+    if (isExactCannedFatigue) {
+      return;
+    }
+
+    // Dual-Signal Protection: If positive context dominates with high mood (>= 7), don't flag as Attention
+    if (isPositiveComment(comment, score)) {
+      return;
+    }
+
+    let category: AttentionCategory | null = null;
+    let categoryLabel = '';
+    let reason = '';
+    let aiSuggestedAction = '';
+
+    if (talkToTeacherRegex.test(comment)) {
+      category = 'TALK_TO_TEACHER';
+      categoryLabel = '💬 想找班主任傾訴';
+      reason = '學生主動表達想與老師或社工傾談/尋求關懷';
+      aiSuggestedAction = '學生主動表達傾訴意願，建議班主任或輔導老師於今日小息安排溫暖面談，傾聽其心事。';
+    } else if (friendshipRegex.test(comment)) {
+      category = 'FRIENDSHIP';
+      categoryLabel = '🤝 朋友/同儕相處';
+      reason = '留言反映同儕爭執、被冷落或社交人際困擾';
+      aiSuggestedAction = '學生提及同儕人際或朋友相處困擾，建議班主任暗中觀察小組互動，促進正向友誼支持。';
+    } else if (familyRegex.test(comment)) {
+      category = 'FAMILY';
+      categoryLabel = '🏡 家庭/生活關懷';
+      reason = '留言反映家庭日常衝突、家人不適或想家';
+      aiSuggestedAction = '學生反映家庭日常生活困擾或思念家人，建議班主任留意其情緒起伏，適時給予關懷支援。';
+    } else if (!isStressNegated(comment) && stressRegex.test(comment)) {
+      category = 'STRESS';
+      categoryLabel = '💛 學業/身心壓力';
+      if (/(生病|感冒|不適|喉嚨|頭痛|頭暈|肚痛|胃痛|嘔|發燒|腳扭傷|拉傷|傷口|手|早餐|外套)/.test(comment)) {
+        reason = '留言反映身體不適、輕微受傷或生活照顧需求 (身心關注)';
+        aiSuggestedAction = '學生反映身體不適或生活照護需求，請班主任留意其身體狀況，必要時通知家長或校務處支援。';
+      } else if (/(默書|dict|dictation|呈分試|溫書|考試|功課|工課|補習|補課|托管)/i.test(comment)) {
+        reason = '留言反映默書、測考或課後補習日程繁重';
+        aiSuggestedAction = '學生反映面臨默書或課業負擔，建議班主任適時予以肯定鼓勵，引導 4Rs 放鬆身心。';
+      } else {
+        reason = '留言反映學業、睡眠不足或身心受壓';
+        aiSuggestedAction = '學生反映身心疲累或壓力，建議班主任關懷其作息與情緒，給予溫暖支持。';
+      }
+    } else if (score <= 4 && comment.length > 0) {
+      // Dual-signal low mood (<= 4分) auto-escalation for ambiguous or cryptic comments
+      // Strip quick tags so purely preset tags do not escalate
+      const nonCannedText = comment
+        .replace(/(🌈\s*)?今天學到新知識/g, '')
+        .replace(/(⚽\s*)?操場玩得好開心/g, '')
+        .replace(/(🍱\s*)?午餐美味大滿足/g, '')
+        .replace(/(🎨\s*)?視藝手作好有成就/g, '')
+        .replace(/(😴\s*)?今天感覺有些疲倦(\s*😴)?/g, '')
+        .replace(/[，,。.\s~！!]/g, '')
+        .trim();
+
+      if (nonCannedText.length > 0) {
+        category = 'STRESS';
+        categoryLabel = '💛 學業/身心壓力';
+        reason = `自評低落 (${score}分) 伴隨留言，反映潛在情緒低落或生活困擾`;
+        aiSuggestedAction = `學生自評僅 ${score} 分並留言抒發，建議班主任在今日第一節小息主動給予關懷，探詢是否遇到困難。`;
+      }
+    }
+
+    if (category) {
+      seenAttentionKeys.add(key);
+      const roster = findStudentByClassAndNumber(cls, sNo);
+      const chineseName = roster?.chineseName || r.chineseName || r.studentName || `${sNo}號同學`;
+      const englishName = roster?.englishName || r.englishName || '';
+      const studentId = roster?.studentId || r.studentId || '';
+
+      attentionCases.push({
+        class: cls,
+        studentNo: sNo,
+        chineseName,
+        englishName,
+        studentId,
+        currentMood: score > 0 ? score : 3,
+        category,
+        categoryLabel,
+        reason,
+        comment,
+        aiSuggestedAction
+      });
+    }
+  });
+
+  // Sort Attention Cases: TALK_TO_TEACHER first, then STRESS, FRIENDSHIP, FAMILY, then by mood asc
+  const categoryPriority: Record<AttentionCategory, number> = {
+    TALK_TO_TEACHER: 1,
+    STRESS: 2,
+    FRIENDSHIP: 3,
+    FAMILY: 4
+  };
+  attentionCases.sort((a, b) => {
+    const prioA = categoryPriority[a.category] || 99;
+    const prioB = categoryPriority[b.category] || 99;
+    if (prioA !== prioB) return prioA - prioB;
     return a.currentMood - b.currentMood;
   });
 
@@ -562,6 +727,26 @@ export async function generateDailyMorningReport(
         recentScores: [sc.currentMood],
         studentComment: sc.comment,
         aiSuggestedAction: sc.aiSuggestedAction
+      });
+    }
+  });
+
+  attentionCases.forEach(ac => {
+    const key = `${ac.class}_${ac.studentNo}`;
+    if (!addedPriorityKeys.has(key)) {
+      addedPriorityKeys.add(key);
+      priorityStudents.push({
+        class: ac.class,
+        studentNo: ac.studentNo,
+        chineseName: ac.chineseName,
+        englishName: ac.englishName,
+        studentId: ac.studentId,
+        currentMood: ac.currentMood,
+        reason: ac.reason,
+        urgency: 'ATTENTION',
+        recentScores: [ac.currentMood],
+        studentComment: ac.comment,
+        aiSuggestedAction: ac.aiSuggestedAction || ''
       });
     }
   });
@@ -601,7 +786,7 @@ export async function generateDailyMorningReport(
   ],
   "priorityInterventions": [
     "行動指引 1：針對高危同學的第一時間實體介入建議",
-    "行動指引 2：針對連續低落同學的班主任協同輔導策略",
+    "行動指引 2：針對關注個案（壓力/同儕/家庭/想找老師傾訴）的班主任協同溫暖關懷",
     "行動指引 3：全校性正向防護網之部署"
   ]
 }`;
@@ -610,14 +795,18 @@ export async function generateDailyMorningReport(
 全校今日填報總人次：${todayReports.length} 人次
 全校平均心靈健康指數：${overallSchoolAvgMood > 0 ? `${overallSchoolAvgMood} / 10.0` : '尚未有學生填報'}
 全校 ${STANDARD_SCHOOL_CLASSES.length} 班級提交狀況：已提交 ${STANDARD_SCHOOL_CLASSES.length - unsubmittedClasses.length} 班，尚未提交 ${unsubmittedClasses.length} 班 (${unsubmittedClasses.join(', ') || '無'})
-當日嚴重/高危個案人數：${seriousCases.length} 人
+當日緊急高危個案人數：${seriousCases.length} 人
+今日需要關注/溫馨關懷名冊人數：${attentionCases.length} 人 (涵蓋學業與身心壓力、朋友人際、家庭生活、想找班主任傾訴)
 連續 3 個上課日自評 ≤ 3 分關注人數：${consecutiveLowStudents.length} 人
 
 各班級提交與得分概況：
 ${classStats.map(c => `- ${c.class}班: ${c.totalSubmissions} 人登記, 平均分 ${c.totalSubmissions > 0 ? c.avgMood : '未提交'}, 連續三天低落人數(<3分) ${c.lowMoodCount}`).join('\n')}
 
-當日嚴重個案列表：
+當日緊急高危個案列表：
 ${seriousCases.slice(0, 8).map(s => `[${s.class}班 ${s.studentNo}號 ${s.chineseName}] 心情:${s.currentMood}/10 | 危機:${s.reason} | 留言:「${s.comment}」`).join('\n')}
+
+今日需要關注/溫馨關懷名冊列表 (學業壓力/朋友人際/家庭心事/想找班主任傾訴)：
+${attentionCases.slice(0, 10).map(s => `[${s.class}班 ${s.studentNo}號 ${s.chineseName}] 心情:${s.currentMood}/10 | 類別:${s.categoryLabel} | 留言:「${s.comment}」`).join('\n')}
 
 連續 3 上課日 ≤ 3 分個案：
 ${consecutiveLowStudents.slice(0, 5).map(s => `[${s.class}班 ${s.studentNo}號 ${s.chineseName}] 連續${s.streakCount}天≤3分 | 走向:${s.scores.join('->')} | 最新留言:「${s.comments[s.comments.length - 1] || ''}」`).join('\n')}
@@ -633,13 +822,13 @@ ${consecutiveLowStudents.slice(0, 5).map(s => `[${s.class}班 ${s.studentNo}號 
     : `今日全校心靈健康整體指數維持在 ${overallSchoolAvgMood} 分的良好水準。低年級學生展現高度活力，部分中高年級學生因課業及日常挑戰出現零星低分情緒，需持續藉由 4Rs 活動予以舒緩。`;
   let keyObservations = [
     `全校共 ${STANDARD_SCHOOL_CLASSES.length} 個班級中，今日已有 ${STANDARD_SCHOOL_CLASSES.length - unsubmittedClasses.length} 班完成簽到${unsubmittedClasses.length > 0 ? `，尚有 ${unsubmittedClasses.join(', ')} 班待完成` : '，達成 100% 班級提交'}。`,
-    `今日共標記出 ${seriousCases.length} 位當日嚴重/身心健康關注個案（包含危險言論、身心高度壓力與親友重大健康變故）及 ${consecutiveLowStudents.length} 位連續 3 上課日 ≤ 3 分同學，已啟動優先關顧行動。`,
+    `今日共標記出 ${seriousCases.length} 位當日嚴重高危個案、${attentionCases.length} 位需要關注/溫馨身心關懷同學（涵蓋學業壓力、同儕相處、家庭困擾或主動想找班主任傾訴）及 ${consecutiveLowStudents.length} 位連續 3 上課日 ≤ 3 分同學，已啟動分級關顧行動。`,
     '建議加強宣導 Rest (充足睡眠) 與 Relaxation (放鬆減壓)，協助學生排解日常緊張。'
   ];
   let priorityInterventions = [
-    '請嚴重個案與高危關注學生的班主任於今日小息前展開主動口頭關懷面談。',
-    '輔導組協同駐校社工檢視連續低分學生名冊，評估是否需要家庭連繫或心理支援。',
-    '未完成提交之班級，請班主任提醒學生完成心靈簽到。'
+    '請嚴重高危個案之班主任與駐校社工於今日小息前展開即時 1 對 1 關懷面談。',
+    '針對需要關注名冊同學（壓力、朋友、家庭、想同班主任傾訴），請班主任抽空給予溫暖關切或非正式傾談。',
+    '輔導組協同檢視連續低分學生名冊，評估是否需要家庭連繫或心理支援。'
   ];
 
   try {
@@ -663,11 +852,13 @@ ${consecutiveLowStudents.slice(0, 5).map(s => `[${s.class}班 ${s.studentNo}號 
     overallSchoolAvgMood,
     highRiskCount: seriousCases.length,
     consecutiveLowCount: consecutiveLowStudents.length,
+    attentionCount: attentionCases.length,
     gradeStats,
     classStats,
     unsubmittedClasses,
     consecutiveLowStudents,
     seriousCases,
+    attentionCases,
     priorityStudents,
     executiveSummary,
     keyObservations,
@@ -688,6 +879,7 @@ export function buildDailyMorningReportHtml(report: DailyMorningReport, customTi
   const unsubmittedClasses = report.unsubmittedClasses || [];
   const classStats = report.classStats || [];
   const seriousCases = report.seriousCases || [];
+  const attentionCases = report.attentionCases || [];
   const consecutiveLowStudents = report.consecutiveLowStudents || [];
 
   const isAfternoon = report.reportSlot === '13:00' || (report.reportTitle && report.reportTitle.includes('午後'));
@@ -710,6 +902,22 @@ export function buildDailyMorningReportHtml(report: DailyMorningReport, customTi
     if (score >= 6.0) return '#FFFBEB';
     if (score > 0) return '#FEF2F2';
     return '#F1F5F9';
+  };
+
+  // Helper for attention category styling
+  const getCategoryBadgeStyle = (category: AttentionCategory) => {
+    switch (category) {
+      case 'TALK_TO_TEACHER':
+        return { bg: '#ECFDF5', border: '#A7F3D0', color: '#065F46', text: '💬 想找班主任傾訴' };
+      case 'STRESS':
+        return { bg: '#FFFBEB', border: '#FDE68A', color: '#92400E', text: '💛 學業/身心壓力' };
+      case 'FRIENDSHIP':
+        return { bg: '#F0F9FF', border: '#BAE6FD', color: '#0369A1', text: '🤝 朋友/同儕相處' };
+      case 'FAMILY':
+        return { bg: '#F5F3FF', border: '#DDD6FE', color: '#5B21B6', text: '🏡 家庭/生活關懷' };
+      default:
+        return { bg: '#F1F5F9', border: '#CBD5E1', color: '#334155', text: '💛 溫馨身心關懷' };
+    }
   };
 
   // 1. SECTION: Unsubmitted Classes HTML
@@ -767,6 +975,41 @@ export function buildDailyMorningReportHtml(report: DailyMorningReport, customTi
         </td>
       </tr>
     `).join('');
+
+  // 2b. SECTION: Attention Cases of the Day HTML (Stress, Friendship, Family, Talk to Teacher)
+  const attentionRows = attentionCases.length === 0
+    ? '<tr><td colspan="4" style="padding: 16px; text-align: center; color: #059669; font-weight: bold; background: #ECFDF5;">🌱 今日全校未有學生留言反映壓力、人際困擾或求助傾訴，校園氛圍溫馨和睦！</td></tr>'
+    : attentionCases.map((st, idx) => {
+        const badge = getCategoryBadgeStyle(st.category);
+        return `
+          <tr style="border-bottom: 1px solid #FEF3C7; ${idx % 2 === 1 ? 'background-color: #FFFDF5;' : 'background-color: #FFFFFF;'}">
+            <td style="padding: 10px 12px; font-size: 12px; font-weight: 900; color: #92400E; white-space: nowrap;">
+              ${st.class} 班 (${st.studentNo}號)
+            </td>
+            <td style="padding: 10px 12px; font-size: 12px; font-weight: 800; color: #0F172A; white-space: nowrap;">
+              ${st.chineseName}
+              ${st.englishName ? `<span style="display: block; font-size: 10px; color: #64748B; font-weight: normal;">${st.englishName}</span>` : ''}
+              ${st.studentId ? `<span style="display: block; font-size: 9.5px; color: #94A3B8; font-weight: normal;">學號: ${st.studentId}</span>` : ''}
+            </td>
+            <td style="padding: 10px 12px; font-size: 13px; font-weight: 900; color: ${getScoreColor(st.currentMood)}; white-space: nowrap; text-align: center;">
+              ${st.currentMood} <span style="font-size: 10px; color: #94A3B8;">/ 10</span>
+              <div style="font-size: 14px;">${st.currentMood <= 3 ? '😔' : (st.currentMood <= 6 ? '😐' : '🙂')}</div>
+            </td>
+            <td style="padding: 10px 12px; font-size: 11.5px; color: #334155; line-height: 1.4;">
+              <div style="margin-bottom: 5px;">
+                <span style="display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 900; background-color: ${badge.bg}; border: 1px solid ${badge.border}; color: ${badge.color}; margin-right: 6px;">
+                  ${badge.text}
+                </span>
+                <span style="font-size: 11px; color: #64748B; font-weight: bold;">${st.reason}</span>
+              </div>
+              <div style="padding: 7px 10px; background: #FFFBEB; border: 1px dashed #FDE68A; border-radius: 6px; color: #78350F; font-weight: 600; font-size: 12px;">
+                💭 「${st.comment}」
+              </div>
+              ${st.aiSuggestedAction ? `<div style="margin-top: 4px; font-size: 10.5px; color: #059669; font-weight: 600;">💡 建議：${st.aiSuggestedAction}</div>` : ''}
+            </td>
+          </tr>
+        `;
+      }).join('');
 
   // 3. SECTION: Students with <= 3 for 3 Consecutive School Days HTML
   const consecutiveRows = consecutiveLowStudents.length === 0
@@ -855,34 +1098,40 @@ export function buildDailyMorningReportHtml(report: DailyMorningReport, customTi
 
   <!-- Key Metrics Row (Out of 10.0 scale) -->
   <div style="padding: 16px 20px; background: #EEF2FF; border-bottom: 1px solid #E0E7FF; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;">
-    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #C7D2FE; min-width: 110px; flex: 1;">
+    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #C7D2FE; min-width: 100px; flex: 1;">
       <div style="font-size: 9.5px; font-weight: bold; color: #4338CA; text-transform: uppercase;">全校平均幸福感</div>
       <div style="font-size: 20px; font-weight: 900; color: ${getScoreColor(report.overallSchoolAvgMood)}; margin-top: 2px;">
         ${report.overallSchoolAvgMood.toFixed(1)} <span style="font-size: 10px; color: #64748B;">/ 10.0</span>
       </div>
     </div>
-    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #C7D2FE; min-width: 110px; flex: 1;">
+    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #C7D2FE; min-width: 100px; flex: 1;">
       <div style="font-size: 9.5px; font-weight: bold; color: #4338CA; text-transform: uppercase;">今日填報總數</div>
       <div style="font-size: 20px; font-weight: 900; color: #1E1B4B; margin-top: 2px;">
         ${report.totalSubmissions} <span style="font-size: 10px; color: #64748B;">人次</span>
       </div>
     </div>
-    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #C7D2FE; min-width: 110px; flex: 1;">
+    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #C7D2FE; min-width: 100px; flex: 1;">
       <div style="font-size: 9.5px; font-weight: bold; color: ${unsubmittedClasses.length > 0 ? '#B91C1C' : '#059669'}; text-transform: uppercase;">未提交班級</div>
       <div style="font-size: 20px; font-weight: 900; color: ${unsubmittedClasses.length > 0 ? '#DC2626' : '#059669'}; margin-top: 2px;">
         ${unsubmittedClasses.length} <span style="font-size: 10px; color: #64748B;">/ ${STANDARD_SCHOOL_CLASSES.length} 班</span>
       </div>
     </div>
-    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #C7D2FE; min-width: 110px; flex: 1;">
+    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #FECACA; min-width: 100px; flex: 1;">
       <div style="font-size: 9.5px; font-weight: bold; color: #DC2626; text-transform: uppercase;">🚨 當日嚴重個案</div>
       <div style="font-size: 20px; font-weight: 900; color: #DC2626; margin-top: 2px;">
         ${seriousCases.length} <span style="font-size: 10px; color: #F87171;">人</span>
       </div>
     </div>
-    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #C7D2FE; min-width: 110px; flex: 1;">
-      <div style="font-size: 9.5px; font-weight: bold; color: #D97706; text-transform: uppercase;">⚠️ 連續 3 日 &lt; 3分</div>
+    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #FDE68A; min-width: 100px; flex: 1;">
+      <div style="font-size: 9.5px; font-weight: bold; color: #D97706; text-transform: uppercase;">💛 溫馨身心關懷</div>
       <div style="font-size: 20px; font-weight: 900; color: #D97706; margin-top: 2px;">
-        ${consecutiveLowStudents.length} <span style="font-size: 10px; color: #FBBF24;">人</span>
+        ${attentionCases.length} <span style="font-size: 10px; color: #F59E0B;">人</span>
+      </div>
+    </div>
+    <div style="text-align: center; padding: 6px 10px; background: #FFFFFF; border-radius: 8px; border: 1px solid #FED7AA; min-width: 100px; flex: 1;">
+      <div style="font-size: 9.5px; font-weight: bold; color: #C2410C; text-transform: uppercase;">⚠️ 連續 3 日 ≤ 3分</div>
+      <div style="font-size: 20px; font-weight: 900; color: #C2410C; margin-top: 2px;">
+        ${consecutiveLowStudents.length} <span style="font-size: 10px; color: #F97316;">人</span>
       </div>
     </div>
   </div>
@@ -896,7 +1145,7 @@ export function buildDailyMorningReportHtml(report: DailyMorningReport, customTi
     <div style="margin-bottom: 26px; border: 1px solid #FECACA; border-radius: 14px; overflow: hidden; background: #FFFFFF;">
       <div style="background: linear-gradient(135deg, #DC2626 0%, #B91C1C 100%); color: #FFFFFF; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center;">
         <h3 style="margin: 0; font-size: 14px; font-weight: 900;">
-          🚨 今日當日嚴重 / 高危個案名冊 (${seriousCases.length} 位同學)
+          🚨 第一部分：今日當日嚴重 / 緊急高危個案名冊 (${seriousCases.length} 位同學)
         </h3>
         <span style="font-size: 11px; background: rgba(255,255,255,0.25); padding: 2px 8px; border-radius: 6px; font-weight: bold;">
           晨讀 / 第一小息實體關懷
@@ -919,11 +1168,43 @@ export function buildDailyMorningReportHtml(report: DailyMorningReport, customTi
       </div>
     </div>
 
-    <!-- 3. REQUIREMENT: 連續 3 個上課日評分 < 3 分 (Students with < 3 for 3 consecutive school days) -->
+    <!-- 2b. REQUIREMENT: 今日需要關注/溫馨身心與人際關懷名冊 (Students Requiring Attention) -->
+    <div style="margin-bottom: 26px; border: 1px solid #FDE68A; border-radius: 14px; overflow: hidden; background: #FFFFFF;">
+      <div style="background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%); color: #FFFFFF; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <h3 style="margin: 0; font-size: 14px; font-weight: 900;">
+            💛 第二部分：今日需要關注／溫馨身心與人際關懷名冊 (${attentionCases.length} 位同學)
+          </h3>
+          <div style="font-size: 10.5px; color: #FEF3C7; margin-top: 2px;">
+            涵蓋學業壓力 (Stress)、同儕朋友 (Friendship)、家庭生活 (Family)、想找班主任傾訴 (Want to talk to teacher)
+          </div>
+        </div>
+        <span style="font-size: 11px; background: rgba(255,255,255,0.25); padding: 2px 8px; border-radius: 6px; font-weight: bold; white-space: nowrap;">
+          小息溫暖傾聽
+        </span>
+      </div>
+      <div style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse; text-align: left;">
+          <thead>
+            <tr style="background: #FFFDF5; color: #92400E; font-size: 10.5px; text-transform: uppercase;">
+              <th style="padding: 9px 12px; width: 16%;">班級 / 座號</th>
+              <th style="padding: 9px 12px; width: 20%;">學生姓名</th>
+              <th style="padding: 9px 12px; width: 14%; text-align: center;">今日心情</th>
+              <th style="padding: 9px 12px; width: 50%;">關注類別與留言原文</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${attentionRows}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 3. REQUIREMENT: 連續 3 個上課日評分 <= 3 分 (Students with <= 3 for 3 consecutive school days) -->
     <div style="margin-bottom: 26px; border: 1px solid #FED7AA; border-radius: 14px; overflow: hidden; background: #FFFFFF;">
       <div style="background: linear-gradient(135deg, #EA580C 0%, #C2410C 100%); color: #FFFFFF; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center;">
         <h3 style="margin: 0; font-size: 14px; font-weight: 900;">
-          📉 連續 3 個上課日自評 &lt; 3 分學生追蹤 (${consecutiveLowStudents.length} 位同學)
+          📉 第三部分：連續 3 個上課日自評 &le; 3 分學生追蹤 (${consecutiveLowStudents.length} 位同學)
         </h3>
         <span style="font-size: 11px; background: rgba(255,255,255,0.25); padding: 2px 8px; border-radius: 6px; font-weight: bold;">
           僅計上課日 (週一至五)
@@ -950,7 +1231,7 @@ export function buildDailyMorningReportHtml(report: DailyMorningReport, customTi
     <div style="margin-bottom: 26px; border: 1px solid #CBD5E1; border-radius: 14px; overflow: hidden; background: #FFFFFF;">
       <div style="background: linear-gradient(135deg, #0F766E 0%, #047857 100%); color: #FFFFFF; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center;">
         <h3 style="margin: 0; font-size: 14px; font-weight: 900;">
-          📊 全校各班級評分與填報狀態 (共 ${STANDARD_SCHOOL_CLASSES.length} 班)
+          📊 第四部分：全校各班級評分與填報狀態 (共 ${STANDARD_SCHOOL_CLASSES.length} 班)
         </h3>
         <span style="font-size: 11px; background: rgba(255,255,255,0.25); padding: 2px 8px; border-radius: 6px; font-weight: bold;">
           1A 至 6D 完整名冊 (本年度一年級為 1A, 1B, 1C)

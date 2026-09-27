@@ -515,6 +515,19 @@ export const ClassroomBatchBookExperience: React.FC<ClassroomBatchBookExperience
             <span>切換標準面板</span>
           </button>
 
+          {/* Back to teacher dashboard */}
+          {setViewState && (
+            <button
+              type="button"
+              onClick={() => setViewState('TEACHER_DASHBOARD')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-black transition-all cursor-pointer shadow-3xs"
+              title="前往班主任心靈關懷控制台"
+            >
+              <span>💻</span>
+              <span>班主任控制台</span>
+            </button>
+          )}
+
           {/* Back to student login */}
           <button
             type="button"
@@ -627,6 +640,10 @@ export const ClassroomBatchBookExperience: React.FC<ClassroomBatchBookExperience
                           <span>班級平均心情：<strong className="text-emerald-700 font-black text-sm">★ {avgScore} 分</strong></span>
                         </>
                       )}
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800 bg-emerald-100/90 border border-emerald-300 px-2.5 py-0.5 rounded-lg shadow-3xs">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                        <span>⚡ 每次評分即時雲端自動同步</span>
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -746,15 +763,19 @@ export const ClassroomBatchBookExperience: React.FC<ClassroomBatchBookExperience
                                 {student.studentId}
                               </span>
                               <span
-                                className={`text-[10px] font-bold ${
-                                  recordExists
+                                className={`text-[10px] font-bold flex items-center gap-1 ${
+                                  recordExists || isScoreEntered
                                     ? 'text-emerald-700'
-                                    : isScoreEntered
-                                    ? 'text-amber-700'
                                     : 'text-slate-400'
                                 }`}
                               >
-                                {recordExists ? '✓ 今日已存檔' : isScoreEntered ? '● 已點選未儲存' : '○ 尚未登記'}
+                                {recordExists ? (
+                                  <><span>✓</span><span>雲端已同步</span></>
+                                ) : isScoreEntered ? (
+                                  <><span>⚡</span><span>正在即時同步...</span></>
+                                ) : (
+                                  <><span>○</span><span>尚未登記</span></>
+                                )}
                               </span>
                             </div>
                           </div>
@@ -844,7 +865,7 @@ export const ClassroomBatchBookExperience: React.FC<ClassroomBatchBookExperience
               {/* BOTTOM BOOK FOOTER & RED SCHOOL STAMP */}
               <div className="pt-4 border-t-2 border-amber-200/80 flex flex-col md:flex-row items-center justify-between gap-4">
                 <div className="text-xs text-amber-900/80 font-bold max-w-xl">
-                  💡 溫馨提示：點擊「蓋上全班心情印章並同步存檔」後，系統將自動寫入 Firebase 資料庫。若有同學分數為 1-3 分，系統會標示為溫馨關懷對象。
+                  💡 溫馨提示：系統已開啟「每次評分即時雲端自動同步」，每點選一位同學的分數都會立即寫入 Firebase 資料庫並即時反映在教師終端機！點擊右側印章按鈕可為全班完成今日紀錄。
                 </div>
 
                 {/* Stamping Button */}

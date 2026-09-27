@@ -16,10 +16,13 @@ import {
   TrendingDown, 
   Clock, 
   FileText,
-  X
+  X,
+  HeartHandshake
 } from 'lucide-react';
 import { 
   DailyMorningReport, 
+  AttentionCase,
+  AttentionCategory,
   generateDailyMorningReport, 
   DEFAULT_GEMINI_CONFIG, 
   GeminiConfig, 
@@ -72,14 +75,15 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
   const [apiKey, setApiKey] = useState<string>('');
   const [showKey, setShowKey] = useState<boolean>(false);
   const [recipientsText, setRecipientsText] = useState<string>('');
-  const [autoSend, setAutoSend] = useState<boolean>(true);
+  const [autoSend, setAutoSend] = useState<boolean>(false);
   const [sendTime, setSendTime] = useState<string>('09:00');
-  const [autoAfternoonSend, setAutoAfternoonSend] = useState<boolean>(true);
+  const [autoAfternoonSend, setAutoAfternoonSend] = useState<boolean>(false);
   const [afternoonSendTime, setAfternoonSendTime] = useState<string>('13:00');
   const [onlySchoolDays, setOnlySchoolDays] = useState<boolean>(true);
   const [showHtmlPreview, setShowHtmlPreview] = useState<boolean>(false);
   const [showPreviewModal, setShowPreviewModal] = useState<boolean>(false);
   const [isCompilingLive, setIsCompilingLive] = useState<boolean>(false);
+  const [selectedAttentionFilter, setSelectedAttentionFilter] = useState<'ALL' | AttentionCategory>('ALL');
 
   const todayStr = getTodayLocalStr();
 
@@ -90,9 +94,9 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
       if (savedConfig) {
         setApiKey(savedConfig.apiKey || getActiveGeminiApiKey());
         setRecipientsText(Array.isArray(savedConfig.recipients) ? savedConfig.recipients.join(', ') : DEFAULT_GEMINI_CONFIG.recipients.join(', '));
-        setAutoSend(savedConfig.autoMorningSend !== undefined ? savedConfig.autoMorningSend : true);
+        setAutoSend(savedConfig.autoMorningSend !== undefined ? savedConfig.autoMorningSend : false);
         setSendTime(savedConfig.morningSendTime || '09:00');
-        setAutoAfternoonSend(savedConfig.autoAfternoonSend !== undefined ? savedConfig.autoAfternoonSend : true);
+        setAutoAfternoonSend(savedConfig.autoAfternoonSend !== undefined ? savedConfig.autoAfternoonSend : false);
         setAfternoonSendTime(savedConfig.afternoonSendTime || '13:00');
         setOnlySchoolDays(savedConfig.onlySchoolDays !== undefined ? savedConfig.onlySchoolDays : true);
       } else {
@@ -483,10 +487,8 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
           </button>
         </div>
 
-        <div className="text-xs text-slate-500 font-bold flex items-center gap-2 px-2">
-          <span>🕒 自動發送時段：</span>
-          <span className="text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">09:00 晨間匯總</span>
-          <span className="text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-100">13:00 午後追蹤</span>
+        <div className="text-xs text-amber-700 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200 font-bold flex items-center gap-2">
+          <span>⚠️ 定時自動郵件報告功能已暫時停用（如需發送請點擊上方「📧 手動發送報告」）</span>
         </div>
       </div>
 
@@ -545,71 +547,19 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
             <div className="space-y-3">
               <label className="text-xs font-extrabold text-slate-700 flex items-center justify-between">
                 <span>每日定時自動排程發送 (09:00 晨間 & 13:00 午後)</span>
-                <span className="text-[10px] text-emerald-600 font-bold">全校 23 班全量聚合</span>
+                <span className="text-[10px] text-amber-700 font-bold bg-amber-100 px-2 py-0.5 rounded border border-amber-200">功能已暫時停用</span>
               </label>
 
-              {/* Morning Dispatch Config */}
-              <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={autoSend}
-                      onChange={(e) => setAutoSend(e.target.checked)}
-                      className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>🌅 啟用 09:00 晨間自動排程發送</span>
-                  </label>
-                  <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
-                    <Clock className="w-3.5 h-3.5 text-indigo-500" />
-                    <input
-                      type="time"
-                      value={sendTime}
-                      onChange={(e) => setSendTime(e.target.value)}
-                      className="text-xs font-bold text-slate-800 bg-transparent border-none focus:outline-none"
-                    />
-                  </div>
+              {/* Temporary Disabled Notice */}
+              <div className="bg-amber-50 border border-amber-200 p-3.5 rounded-xl space-y-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+                  <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>背景自動定時發信已暫時關閉</span>
                 </div>
+                <p className="text-[11px] text-amber-800 leading-relaxed font-medium">
+                  因應排程發送需調整優化，系統已暫時停用背景自動定時發送機制，避免異常發信。全校匯總晨報與午後追蹤報告仍可隨時點擊上方「<span className="font-bold underline">📧 手動發送報告</span>」進行即時彙整與手動發信。
+                </p>
               </div>
-
-              {/* Afternoon Dispatch Config */}
-              <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={autoAfternoonSend}
-                      onChange={(e) => setAutoAfternoonSend(e.target.checked)}
-                      className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500"
-                    />
-                    <span>☀️ 啟用 13:00 午後追蹤自動排程發送</span>
-                  </label>
-                  <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
-                    <Clock className="w-3.5 h-3.5 text-teal-600" />
-                    <input
-                      type="time"
-                      value={afternoonSendTime}
-                      onChange={(e) => setAfternoonSendTime(e.target.value)}
-                      className="text-xs font-bold text-slate-800 bg-transparent border-none focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 pt-0.5">
-                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer bg-white px-3 py-1.5 rounded-xl border border-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={onlySchoolDays}
-                    onChange={(e) => setOnlySchoolDays(e.target.checked)}
-                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <span>僅於上課日發送（週一至週五，排除週末假日）</span>
-                </label>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                系統配備多客戶端分散式原子鎖（Distributed Transaction Lock），在 09:00 及 13:00 整點自動匯總全校 23 班數據，嚴格限制由單一設備派發，防止重複寄信。
-              </p>
             </div>
           </div>
 
@@ -646,7 +596,7 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
         <div className="space-y-6">
 
           {/* Quick Metrics Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <div className="bg-indigo-50/60 border border-indigo-100 rounded-2xl p-4 flex flex-col justify-between">
               <span className="text-[11px] font-bold text-indigo-700 uppercase tracking-wider">全校平均幸福感</span>
               <div className="text-2xl sm:text-3xl font-black text-indigo-950 mt-1 flex items-baseline gap-1">
@@ -693,10 +643,22 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
               <span className="text-[10.5px] text-rose-600 font-bold mt-1">傷痛/家庭/危機即時介入</span>
             </div>
 
+            <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-4 flex flex-col justify-between">
+              <span className="text-[11px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1">
+                <HeartHandshake className="w-3.5 h-3.5 text-amber-600" />
+                💛 溫馨身心關懷
+              </span>
+              <div className="text-2xl sm:text-3xl font-black text-amber-950 mt-1 flex items-baseline gap-1">
+                {(currentReport.attentionCases ? currentReport.attentionCases.length : currentReport.attentionCount || 0)}
+                <span className="text-xs font-bold text-amber-600">位同學</span>
+              </div>
+              <span className="text-[10.5px] text-amber-700 font-bold mt-1">壓力/朋友/家庭/想找老師</span>
+            </div>
+
             <div className="bg-orange-50/70 border border-orange-200 rounded-2xl p-4 flex flex-col justify-between">
               <span className="text-[11px] font-bold text-orange-800 uppercase tracking-wider flex items-center gap-1">
                 <TrendingDown className="w-3.5 h-3.5 text-orange-600" />
-                ⚠️ 連續 3 天 &lt; 3分
+                ⚠️ 連續 3 天 ≤ 3分
               </span>
               <div className="text-2xl sm:text-3xl font-black text-orange-950 mt-1 flex items-baseline gap-1">
                 {(currentReport.consecutiveLowStudents ? currentReport.consecutiveLowStudents.length : currentReport.consecutiveLowCount)}
@@ -802,18 +764,216 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
             )}
           </div>
 
-          {/* Section 2: Students with < 3 for 3 Consecutive School Days */}
+          {/* Section 2: Students Requiring Attention (Stress, Friendship, Family, Talk to Teacher) */}
+          {(() => {
+            const allAttention = currentReport.attentionCases || [];
+            const countTalk = allAttention.filter(c => c.category === 'TALK_TO_TEACHER').length;
+            const countStress = allAttention.filter(c => c.category === 'STRESS').length;
+            const countFriendship = allAttention.filter(c => c.category === 'FRIENDSHIP').length;
+            const countFamily = allAttention.filter(c => c.category === 'FAMILY').length;
+
+            const filteredCases = selectedAttentionFilter === 'ALL'
+              ? allAttention
+              : allAttention.filter(c => c.category === selectedAttentionFilter);
+
+            const getCategoryBadge = (category: AttentionCategory) => {
+              switch (category) {
+                case 'TALK_TO_TEACHER':
+                  return {
+                    label: '💬 想找班主任傾訴',
+                    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+                    dotClass: 'bg-emerald-500'
+                  };
+                case 'STRESS':
+                  return {
+                    label: '💛 學業/身心壓力',
+                    badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
+                    dotClass: 'bg-amber-500'
+                  };
+                case 'FRIENDSHIP':
+                  return {
+                    label: '🤝 朋友/同儕相處',
+                    badgeClass: 'bg-sky-100 text-sky-800 border-sky-300',
+                    dotClass: 'bg-sky-500'
+                  };
+                case 'FAMILY':
+                  return {
+                    label: '🏡 家庭/生活關懷',
+                    badgeClass: 'bg-purple-100 text-purple-800 border-purple-300',
+                    dotClass: 'bg-purple-500'
+                  };
+                default:
+                  return {
+                    label: '💛 溫馨身心關懷',
+                    badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
+                    dotClass: 'bg-slate-500'
+                  };
+              }
+            };
+
+            return (
+              <div className="border-2 border-amber-300 rounded-2xl overflow-hidden shadow-xs bg-white">
+                <div className="bg-gradient-to-r from-amber-50 via-amber-100/60 to-amber-50 px-5 py-4 border-b border-amber-200">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <HeartHandshake className="w-5 h-5 text-amber-600" />
+                        <h3 className="text-sm font-black text-amber-950">
+                          💛 第二部分：今日需要關注／溫馨身心與人際關懷名冊 (Students Requiring Attention)
+                        </h3>
+                      </div>
+                      <p className="text-[11px] text-amber-800 mt-1 font-medium">
+                        篩選學生留言提及<strong>學業/身心壓力 (Stress)</strong>、<strong>同儕朋友 (Friendship)</strong>、<strong>家庭生活 (Family)</strong> 或<strong>想找班主任傾訴 (Want to talk to teacher)</strong> 之個案（供班主任小息溫暖陪伴，非緊急高危）。
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-3 py-1 bg-amber-500 text-white text-xs font-black rounded-xl shadow-xs">
+                        共 {allAttention.length} 位同學
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Filter Pills */}
+                  {allAttention.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-amber-200/60">
+                      <span className="text-[11px] font-bold text-amber-900 mr-1">篩選分類：</span>
+                      <button
+                        onClick={() => setSelectedAttentionFilter('ALL')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          selectedAttentionFilter === 'ALL'
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'bg-white text-amber-900 hover:bg-amber-100/80 border border-amber-200'
+                        }`}
+                      >
+                        全部 ({allAttention.length})
+                      </button>
+                      <button
+                        onClick={() => setSelectedAttentionFilter('TALK_TO_TEACHER')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          selectedAttentionFilter === 'TALK_TO_TEACHER'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'bg-white text-emerald-900 hover:bg-emerald-50 border border-emerald-200'
+                        }`}
+                      >
+                        💬 想找班主任傾訴 ({countTalk})
+                      </button>
+                      <button
+                        onClick={() => setSelectedAttentionFilter('STRESS')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          selectedAttentionFilter === 'STRESS'
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'bg-white text-amber-900 hover:bg-amber-50 border border-amber-200'
+                        }`}
+                      >
+                        💛 學業/身心壓力 ({countStress})
+                      </button>
+                      <button
+                        onClick={() => setSelectedAttentionFilter('FRIENDSHIP')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          selectedAttentionFilter === 'FRIENDSHIP'
+                            ? 'bg-sky-600 text-white shadow-xs'
+                            : 'bg-white text-sky-900 hover:bg-sky-50 border border-sky-200'
+                        }`}
+                      >
+                        🤝 朋友/同儕相處 ({countFriendship})
+                      </button>
+                      <button
+                        onClick={() => setSelectedAttentionFilter('FAMILY')}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          selectedAttentionFilter === 'FAMILY'
+                            ? 'bg-purple-600 text-white shadow-xs'
+                            : 'bg-white text-purple-900 hover:bg-purple-50 border border-purple-200'
+                        }`}
+                      >
+                        🏡 家庭/生活關懷 ({countFamily})
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {allAttention.length === 0 ? (
+                  <div className="p-6 text-center text-emerald-700 bg-emerald-50/40 text-xs font-bold">
+                    🌱 今日全校未有學生留言反映壓力、同儕摩擦或主動尋求傾訴，校園氛圍和睦融洽！
+                  </div>
+                ) : filteredCases.length === 0 ? (
+                  <div className="p-6 text-center text-slate-500 bg-slate-50/40 text-xs font-bold">
+                    此分類下今日無符合條件之學生。
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-amber-50/80 text-amber-900 font-extrabold uppercase text-[10.5px]">
+                          <th className="px-4 py-2.5">班級 / 座號</th>
+                          <th className="px-4 py-2.5">學生姓名</th>
+                          <th className="px-4 py-2.5 text-center">今日分數</th>
+                          <th className="px-4 py-2.5">關懷類別</th>
+                          <th className="px-4 py-2.5">學生留言原文與建議行動</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-amber-100 font-sans">
+                        {filteredCases.map((st, idx) => {
+                          const badge = getCategoryBadge(st.category);
+                          return (
+                            <tr key={idx} className="hover:bg-amber-50/30 transition-colors bg-white">
+                              <td className="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">
+                                {st.class} 班 ({st.studentNo}號)
+                              </td>
+                              <td className="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">
+                                {st.chineseName}
+                                {st.englishName && <span className="block text-[10px] text-slate-400 font-normal">{st.englishName}</span>}
+                                {st.studentId && <span className="block text-[9.5px] text-slate-400 font-mono">學號: {st.studentId}</span>}
+                              </td>
+                              <td className="px-4 py-3 text-center whitespace-nowrap">
+                                <span className={`px-2 py-0.5 rounded-lg text-xs font-black ${
+                                  st.currentMood <= 3 ? 'bg-rose-100 text-rose-700' : (st.currentMood <= 6 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800')
+                                }`}>
+                                  {st.currentMood} / 10 分
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${badge.badgeClass}`}>
+                                  <span className={`w-1.5 h-1.5 rounded-full ${badge.dotClass}`} />
+                                  {badge.label}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-slate-700">
+                                <div className="text-[11px] text-slate-500 font-medium mb-1">{st.reason}</div>
+                                {st.comment && (
+                                  <div className="text-[11.5px] text-amber-950 font-semibold italic bg-amber-50/70 p-2.5 rounded-xl border border-amber-200">
+                                    💭 「{st.comment}」
+                                  </div>
+                                )}
+                                {st.aiSuggestedAction && (
+                                  <div className="text-[11px] text-emerald-700 font-bold mt-1.5 flex items-center gap-1">
+                                    <span>💡 建議行動：</span>
+                                    <span>{st.aiSuggestedAction}</span>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Section 3: Students with < 3 for 3 Consecutive School Days */}
           <div className="border-2 border-orange-200 rounded-2xl overflow-hidden shadow-xs bg-white">
             <div className="bg-orange-50 px-5 py-3.5 border-b border-orange-200 flex items-center justify-between">
               <div>
                 <div className="flex items-center gap-2">
                   <TrendingDown className="w-5 h-5 text-orange-600" />
                   <h3 className="text-sm font-black text-orange-950">
-                    ⚠️ 第二部分：連續 3 個上課日自評低於 3 分學生 (Streak &lt; 3)
+                    ⚠️ 第三部分：連續 3 個上課日自評低於 3 分學生 (Streak &le; 3)
                   </h3>
                 </div>
                 <p className="text-[10.5px] text-orange-700 mt-0.5">
-                  * 嚴格篩選心情 &lt; 3 分（1或2分）且連續3個或以上上課日（週一至週五，自動跳過週末與假日）
+                  * 嚴格篩選心情 &le; 3 分（1、2或3分）且連續3個或以上上課日（週一至週五，自動跳過週末與假日）
                 </p>
               </div>
               <span className="px-2.5 py-1 bg-orange-600 text-white text-[11px] font-black rounded-lg shrink-0">
@@ -871,13 +1031,13 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
             )}
           </div>
 
-          {/* Section 3: Score of Each Class & Submission Status (All Classes) */}
+          {/* Section 4: Score of Each Class & Submission Status (All Classes) */}
           <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-xs bg-white">
             <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
                   <Users className="w-4 h-4 text-indigo-600" />
-                  第三部分：全校各班心情指數與填報概況 (Score of Each Class)
+                  第四部分：全校各班心情指數與填報概況 (Score of Each Class)
                 </h3>
                 <p className="text-[10.5px] text-slate-500 mt-0.5">
                   全校 {STANDARD_SCHOOL_CLASSES.length} 班（1A 至 6D）標準化名冊填報數據統計（滿分 10.0 分）
@@ -1110,7 +1270,7 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
             </div>
 
             {/* Quick Metrics Bar */}
-            <div className="px-6 py-3 bg-indigo-50/40 border-b border-indigo-100/60 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="px-6 py-3 bg-indigo-50/40 border-b border-indigo-100/60 grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
               <div className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-2xs">
                 <span className="text-slate-400 font-bold block text-[11px]">👥 全校填報人次</span>
                 <span className="text-sm font-black text-slate-800">{currentReport.totalSubmissions} 人已提交</span>
@@ -1131,9 +1291,15 @@ export const GeminiDailyReportPanel: React.FC<GeminiDailyReportPanelProps> = ({
                 )}
               </div>
               <div className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-2xs">
-                <span className="text-slate-400 font-bold block text-[11px]">🚨 警報與關注</span>
-                <span className={`text-sm font-black ${currentReport.highRiskCount > 0 ? 'text-rose-600' : 'text-slate-800'}`}>
-                  高危 {currentReport.highRiskCount} 人 / 連續低落 {currentReport.consecutiveLowCount || 0} 人
+                <span className="text-slate-400 font-bold block text-[11px]">🚨 今日嚴重個案</span>
+                <span className={`text-sm font-black ${(currentReport.seriousCases ? currentReport.seriousCases.length : currentReport.highRiskCount) > 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                  {currentReport.seriousCases ? currentReport.seriousCases.length : currentReport.highRiskCount} 位同學
+                </span>
+              </div>
+              <div className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-2xs">
+                <span className="text-slate-400 font-bold block text-[11px]">💛 溫馨身心關懷</span>
+                <span className={`text-sm font-black ${(currentReport.attentionCases ? currentReport.attentionCases.length : currentReport.attentionCount || 0) > 0 ? 'text-amber-700' : 'text-slate-800'}`}>
+                  {currentReport.attentionCases ? currentReport.attentionCases.length : currentReport.attentionCount || 0} 位同學
                 </span>
               </div>
             </div>
